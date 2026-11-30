@@ -453,6 +453,39 @@ struct ServerContractTests {
         }
     }
 
+    @Test func placeSearch() async throws {
+        let owner = try await register()
+        let trip = try await makeTrip(owner)
+        defer { Task { try? await owner.api.send(TripsAPI.delete(id: trip.id)) } }
+        let token = UUID().uuidString.lowercased()
+
+        // Reaches the trip's search and decodes its predictions (Google may be
+        // unconfigured on dev, which answers 503, but the route must exist).
+        do {
+            let found = try await owner.api.send(
+                PlacesAPI.search(tripId: trip.id, query: "tokyo tower", sessionToken: token, date: .now),
+                as: [PlacesAPI.Prediction].self
+            )
+            if let first = found.first {
+                // The pick ends the session.
+                let place = try await owner.api.send(
+                    PlacesAPI.create(googlePlaceId: first.googlePlaceId, sessionToken: token), as: Place.self
+                )
+                #expect(place.googlePlaceId == first.googlePlaceId)
+            }
+        } catch {
+            #expect(![401, 403, 404, 405, 422].contains(status(of: error) ?? 0), "GET /places/proximity-search/{trip_id}: \(error)")
+        }
+
+        // Someone not on the trip can't search through it.
+        let stranger = try await register("Contract Stranger")
+        await #expect(throws: (any Error).self) {
+            try await stranger.api.send(
+                PlacesAPI.search(tripId: trip.id, query: "tokyo", sessionToken: token), as: [PlacesAPI.Prediction].self
+            )
+        }
+    }
+
     // MARK: - Notifications and push
 
     @Test func notificationsInbox() async throws {
