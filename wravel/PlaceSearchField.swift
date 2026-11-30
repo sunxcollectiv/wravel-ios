@@ -10,7 +10,9 @@ import SwiftUI
 /// `id` is what a trip item references as `place_id`).
 ///
 /// By default it searches Google Places, and a pick registers the place in our DB via
-/// `POST /places` (whether or not the surrounding form is ultimately submitted). With
+/// `POST /places` (whether or not the surrounding form is ultimately submitted). Given a
+/// `searchContext`, the search goes through the server, which ranks places near where
+/// the traveller will be that day first; without one it asks Google directly. With
 /// the `.airports` source it searches only the airports already in our DB, so a pick
 /// is the place itself and needs no registering.
 struct PlaceSearchField: View {
@@ -32,6 +34,8 @@ struct PlaceSearchField: View {
     var floatingResults: FloatingResults? = nil
     /// Where suggestions come from.
     var source: Source = .google
+    /// The trip and day a Google search is for, so nearby places rank first.
+    var searchContext: PlaceSearchContext? = nil
 
     /// Where the field looks for places.
     enum Source {
@@ -66,6 +70,9 @@ struct PlaceSearchField: View {
     /// Set when we fill the text from a suggestion, so the resulting change doesn't
     /// immediately kick off another search.
     @State private var isFillingFromSuggestion = false
+    /// One per search, from its first keystroke to its pick, so Google bills the
+    /// keystrokes and the pick's details as one session.
+    @State private var sessionToken: String?
     /// Tracks whether the user is actively editing the field, so a programmatic change
     /// to `text` (e.g. prefilling an edit form) doesn't trigger a search or clear the
     /// current selection — only typing in the focused field searches.
@@ -217,6 +224,8 @@ struct PlaceSearchField: View {
             text = entry
         }
         typedEntry?.wrappedValue = entry
+        // Choosing no place ends the search too.
+        sessionToken = nil
         offeringTypedEntry = false
         suggestions = []
         isSearching = false
@@ -283,6 +292,8 @@ struct PlaceSearchField: View {
         let query = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 2 else {
             clearSuggestions()
+            // An emptied field starts over as a new search.
+            if query.isEmpty { sessionToken = nil }
             return
         }
 
@@ -311,10 +322,35 @@ struct PlaceSearchField: View {
     private func search(_ query: String) async throws -> [Suggestion] {
         switch source {
         case .google:
-            return try await places.autocomplete(query).map(Suggestion.init)
+            guard let searchContext else {
+                return try await places.autocomplete(query).map(Suggestion.init)
+            }
+            let token = currentSessionToken()
+            let endpoint = PlacesAPI.search(
+                tripId: searchContext.tripId,
+                query: query,
+                sessionToken: token,
+                date: searchContext.date,
+                itemId: searchContext.itemId
+            )
+            return try await api.send(endpoint, as: [PlacesAPI.Prediction].self).map { prediction in
+                Suggestion(PlaceSuggestion(
+                    placeId: prediction.googlePlaceId,
+                    mainText: prediction.name,
+                    secondaryText: prediction.secondaryText
+                ))
+            }
         case .airports:
             return try await api.send(PlacesAPI.searchAirports(query), as: [Place].self).map(Suggestion.init)
         }
+    }
+
+    /// The current search's session token, starting one if this is its first query.
+    private func currentSessionToken() -> String {
+        if let sessionToken { return sessionToken }
+        let token = UUID().uuidString.lowercased()
+        sessionToken = token
+        return token
     }
 
     /// Fills the text from a chosen suggestion, dismisses the list, and resolves its
@@ -353,10 +389,14 @@ struct PlaceSearchField: View {
     /// places DB, and keeps the returned internal place.
     private func register(_ googlePlace: PlaceSuggestion, pickedAs suggestion: Suggestion) {
         isResolving = true
+        // The pick ends the search's session; typing again starts a new one.
+        let token = sessionToken
+        sessionToken = nil
         Task {
             defer { isResolving = false }
             do {
-                let place = try await api.send(PlacesAPI.create(googlePlaceId: googlePlace.placeId), as: Place.self)
+                let endpoint = PlacesAPI.create(googlePlaceId: googlePlace.placeId, sessionToken: token)
+                let place = try await api.send(endpoint, as: Place.self)
                 // Ignore if the user changed the selection while this was in flight.
                 guard selected?.id == suggestion.id else { return }
                 resolvedPlace = place
@@ -404,6 +444,15 @@ struct PlaceSearchField: View {
             origin = .place(place)
         }
     }
+}
+
+/// What a Google place search is for: the trip, the day being planned, and the item
+/// being edited, if any. See `PlacesAPI.search`.
+struct PlaceSearchContext: Equatable {
+    let tripId: String
+    /// The day being planned, as a wall clock on the form's device-zone canvas.
+    var date: Date?
+    var itemId: String?
 }
 
 /// A map marker: a round head tapering to a point at the bottom, with a hole in the

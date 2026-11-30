@@ -25,7 +25,8 @@ struct ActivityFormView: View {
                 placeholder: "Search a place",
                 text: $draft.startPlaceText,
                 place: $draft.startPlace,
-                timeZone: $draft.startPlaceZone
+                timeZone: $draft.startPlaceZone,
+                searchContext: draft.placeSearchContext(at: draft.startsAt)
             )
         }
     }

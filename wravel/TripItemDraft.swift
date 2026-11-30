@@ -56,6 +56,12 @@ final class TripItemDraft {
         return formatter
     }()
 
+    /// What a place search on this form is for: this item's trip, the day `at` falls
+    /// on (or the day the form was opened from), and the item if it's being edited.
+    func placeSearchContext(at date: Date?) -> PlaceSearchContext {
+        PlaceSearchContext(tripId: tripId, date: date ?? viewedDay, itemId: item?.id)
+    }
+
     /// The trip's first through last day, shown in the date popup's calendar.
     let tripDates: ClosedRange<Date>?
 

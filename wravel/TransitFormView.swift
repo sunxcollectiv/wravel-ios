@@ -42,6 +42,10 @@ struct TransitFormView: View {
                         leg: leg,
                         // Numbered only once there's more than one.
                         number: draft.legs.count > 1 ? index + 1 : nil,
+                        // The origin is searched near where the leg departs, the
+                        // destination near where it arrives.
+                        originSearch: draft.placeSearchContext(at: leg.startsAt),
+                        destinationSearch: draft.placeSearchContext(at: leg.endsAt ?? leg.startsAt),
                         onDelete: { withAnimation(.snappy(duration: 0.25)) { draft.removeLeg(leg) } },
                         onEditTime: { field in
                             withAnimation(.snappy(duration: 0.25)) { editingTime = EditingTime(legID: leg.id, field: field) }
@@ -113,6 +117,9 @@ private struct TransitLegSection: View {
     @Bindable var leg: TransitLeg
     /// The leg's number, shown with a delete button; nil for a lone leg.
     let number: Int?
+    /// What the origin and destination searches are for; see `PlaceSearchField.searchContext`.
+    let originSearch: PlaceSearchContext
+    let destinationSearch: PlaceSearchContext
     let onDelete: () -> Void
     let onEditTime: (DateTimePopup.Field) -> Void
 
@@ -137,7 +144,8 @@ private struct TransitLegSection: View {
                     place: $leg.startPlace,
                     timeZone: $leg.startPlaceZone,
                     floatingResults: .init(width: rowWidth, edge: .leading),
-                    source: placeSource
+                    source: placeSource,
+                    searchContext: originSearch
                 )
                 TripItemPlaceField(
                     label: "Destination",
@@ -146,7 +154,8 @@ private struct TransitLegSection: View {
                     place: $leg.endPlace,
                     timeZone: $leg.endPlaceZone,
                     floatingResults: .init(width: rowWidth, edge: .trailing),
-                    source: placeSource
+                    source: placeSource,
+                    searchContext: destinationSearch
                 )
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }

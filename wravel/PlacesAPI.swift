@@ -70,16 +70,66 @@ struct CoverPhoto: Codable, Equatable {
 ///     POST /places          PlaceFromGoogle       -> PlaceRead (201)
 ///     POST /places/refresh  PlacesRefreshRequest  -> PlacesRefreshResponse
 ///     GET  /places/airports ?q=&limit=            -> [PlaceRead]
+///     GET  /places/proximity-search/{trip_id} ?q=&session_token=&date=&item_id=
+///                                                  -> [PlacePrediction]
 enum PlacesAPI {
     /// `PlaceFromGoogle` — body for `POST /places`. The one thing the client supplies
     /// to register a place is its Google place id; the backend fills in the rest.
+    /// `sessionToken` is the search the id was picked from, if any, so Google bills
+    /// the search and the pick as one session.
     struct CreateRequest: Encodable {
         let googlePlaceId: String
+        let sessionToken: String?
     }
 
-    static func create(googlePlaceId: String) -> Endpoint {
-        Endpoint(path: "/places", method: .post, body: CreateRequest(googlePlaceId: googlePlaceId))
+    static func create(googlePlaceId: String, sessionToken: String? = nil) -> Endpoint {
+        Endpoint(path: "/places", method: .post, body: CreateRequest(googlePlaceId: googlePlaceId, sessionToken: sessionToken))
     }
+
+    /// `PlacePrediction` — one suggestion from a trip's place search. Pick it by
+    /// sending `googlePlaceId` and the search's session token to `POST /places`.
+    struct Prediction: Decodable, Equatable {
+        let googlePlaceId: String
+        let name: String
+        let secondaryText: String?
+        /// Straight-line metres from where the search was biased, when it was.
+        let distanceM: Int?
+    }
+
+    /// Google place suggestions for `query`, which the server ranks toward where the
+    /// traveller will be on `date` (the day being planned). `itemId` is the item being
+    /// edited, which the server leaves out so search isn't drawn to the place it's
+    /// replacing. `sessionToken` is one value per search, sent with every keystroke
+    /// and then with the pick.
+    static func search(
+        tripId: String,
+        query: String,
+        sessionToken: String,
+        date: Date? = nil,
+        itemId: String? = nil
+    ) -> Endpoint {
+        var items = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "session_token", value: sessionToken),
+        ]
+        if let date {
+            items.append(URLQueryItem(name: "date", value: searchDay.string(from: date)))
+        }
+        if let itemId {
+            items.append(URLQueryItem(name: "item_id", value: itemId))
+        }
+        return Endpoint(path: "/places/proximity-search/\(tripId)", query: items)
+    }
+
+    /// The day a form's wall clock falls on. Form times are wall clocks on the device
+    /// zone's canvas (see `TripItemDraft`), so this reads them in the device zone.
+    private static let searchDay: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
     /// The most ids `POST /places/refresh` accepts in one request.
     static let refreshBatchLimit = 100

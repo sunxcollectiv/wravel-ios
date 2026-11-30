@@ -336,6 +336,8 @@ struct TripItemPlaceField: View {
     var floatingResults: PlaceSearchField.FloatingResults? = nil
     /// Where suggestions come from; see `PlaceSearchField.source`.
     var source: PlaceSearchField.Source = .google
+    /// What a Google search is for; see `PlaceSearchField.searchContext`.
+    var searchContext: PlaceSearchContext? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -350,7 +352,8 @@ struct TripItemPlaceField: View {
                 resolvedTimeZone: $timeZone,
                 typedEntry: typedEntry,
                 floatingResults: floatingResults,
-                source: source
+                source: source,
+                searchContext: searchContext
             )
         }
     }

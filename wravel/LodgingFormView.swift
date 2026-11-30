@@ -34,7 +34,8 @@ struct LodgingFormView: View {
                 text: $draft.startPlaceText,
                 place: $draft.startPlace,
                 timeZone: $draft.startPlaceZone,
-                typedEntry: $draft.typedName
+                typedEntry: $draft.typedName,
+                searchContext: draft.placeSearchContext(at: draft.startsAt)
             )
         } afterTimes: {
             roomsSection
