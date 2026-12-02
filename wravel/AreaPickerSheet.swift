@@ -48,6 +48,7 @@ struct AreaPickerSheet: View {
                         resultsList
                     }
                     .padding(24)
+                    .tapOutsideDismissesKeyboard()
                 }
                 .scrollDismissesKeyboard(.interactively)
             }
@@ -75,6 +76,7 @@ struct AreaPickerSheet: View {
             TextField("Search cities and countries", text: $text, prompt: appFieldPrompt("Search cities and countries"))
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
+                .submitLabel(.done)
                 .focused($isFocused)
                 .onChange(of: text) { _, newValue in onTextChanged(newValue) }
             if !text.isEmpty {
@@ -85,6 +87,7 @@ struct AreaPickerSheet: View {
             }
         }
         .appField()
+        .edgesStartTyping { isFocused = true }
     }
 
     @ViewBuilder

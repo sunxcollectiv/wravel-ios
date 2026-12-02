@@ -51,9 +51,13 @@ struct TripFormView: View {
     @State private var showingMemberInvite = false
     /// Whether saving an edit tells the trip's other members what changed.
     @State private var notifyMembers = false
-    /// The sheet's bottom safe area (the home indicator's strip), measured so the
-    /// bottom bar can sit partway into it.
-    @State private var homeIndicatorInset: CGFloat = 0
+    /// What's under the bottom bar, so it can place itself.
+    @State private var bottomInset = FormBottomInset()
+    @FocusState private var isNameFocused: Bool
+    @FocusState private var isDescriptionFocused: Bool
+    /// Scroll targets: the description while it's typed in, and the open calendar.
+    private static let descriptionAnchor = "description"
+    private static let calendarAnchor = "calendar"
     @State private var activeField: DateField?
     @State private var isSaving = false
     @State private var isDeleting = false
@@ -115,6 +119,7 @@ struct TripFormView: View {
         NavigationStack {
             ZStack {
                 Color.appBackground.ignoresSafeArea()
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 20) {
                         if segmentOf != nil {
@@ -126,7 +131,10 @@ struct TripFormView: View {
 
                         TextField("Trip name", text: $title, prompt: appFieldPrompt("Trip name"))
                             .textInputAutocapitalization(.words)
+                            .submitLabel(.done)
+                            .focused($isNameFocused)
                             .appField()
+                            .edgesStartTyping { isNameFocused = true }
 
                         areaChips
 
@@ -139,6 +147,7 @@ struct TripFormView: View {
                                     DatePicker("", selection: $startDate, displayedComponents: .date)
                                         .datePickerStyle(.graphical)
                                         .labelsHidden()
+                                        .id(Self.calendarAnchor)
                                         .onChange(of: startDate) { _, newValue in
                                             if endDate < newValue { endDate = newValue }
                                             withAnimation { activeField = nil }
@@ -150,6 +159,7 @@ struct TripFormView: View {
                                     DatePicker("", selection: $endDate, in: startDate..., displayedComponents: .date)
                                         .datePickerStyle(.graphical)
                                         .labelsHidden()
+                                        .id(Self.calendarAnchor)
                                         .onChange(of: endDate) { _, _ in
                                             withAnimation { activeField = nil }
                                         }
@@ -165,7 +175,10 @@ struct TripFormView: View {
 
                         TextField("Description (optional)", text: $description, prompt: appFieldPrompt("Description (optional)"), axis: .vertical)
                             .lineLimit(3...6)
+                            .focused($isDescriptionFocused)
                             .appField()
+                            .edgesStartTyping { isDescriptionFocused = true }
+                            .id(Self.descriptionAnchor)
 
                         if let errorMessage {
                             Text(errorMessage)
@@ -175,6 +188,17 @@ struct TripFormView: View {
                         }
                     }
                     .padding(24)
+                    .tapOutsideDismissesKeyboard()
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .keepsInView(Self.descriptionAnchor, while: isDescriptionFocused, typing: description, bottomInset: bottomInset, proxy: proxy)
+                // The calendar opens under its row, which may be near the bottom.
+                .onChange(of: activeField) { _, field in
+                    guard field != nil else { return }
+                    Keyboard.afterSettling {
+                        withAnimation { proxy.scrollTo(Self.calendarAnchor, anchor: .bottom) }
+                    }
+                }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
@@ -192,7 +216,7 @@ struct TripFormView: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { homeIndicatorInset = $0 }
+        .measuresBottomInset($bottomInset)
         .task { await loadOwnDates() }
         .overlay { memberInvitePopup }
         .overlay { chargePopup }
@@ -264,6 +288,7 @@ struct TripFormView: View {
             canSave: !title.trimmingCharacters(in: .whitespaces).isEmpty && !isLoadingOwnDates,
             isSaving: isSaving,
             onSave: save,
+            onDoneTyping: isDescriptionFocused ? { isDescriptionFocused = false } : nil,
             delete: canDelete
                 ? FormBottomBar.Delete(
                     title: "Delete Trip",
@@ -274,7 +299,7 @@ struct TripFormView: View {
                 )
                 : nil,
             isDeleting: isDeleting,
-            homeIndicatorInset: homeIndicatorInset,
+            bottomInset: bottomInset,
             background: .appBackground
         )
     }
@@ -410,7 +435,11 @@ struct TripFormView: View {
                 ForEach(areas) { area in
                     areaChip(area)
                 }
-                Button { showingAreaPicker = true } label: {
+                Button {
+                    // Else the keyboard comes back to the form when the picker closes.
+                    Keyboard.dismiss()
+                    showingAreaPicker = true
+                } label: {
                     Label("Add area", systemImage: "plus")
                         .font(.subheadline.weight(.medium))
                         .padding(.horizontal, 12)
@@ -442,6 +471,7 @@ struct TripFormView: View {
     /// A one-line row summarizing who's on the trip; tapping it opens the invite popup.
     private var membersSection: some View {
         Button {
+            Keyboard.dismiss()
             withAnimation(.snappy(duration: 0.25)) { showingMemberInvite = true }
         } label: {
             HStack {
@@ -554,6 +584,7 @@ struct TripFormView: View {
     /// A tappable row showing a date; tapping toggles the inline picker below it.
     private func dateRow(title: String, date: Date, field: DateField) -> some View {
         Button {
+            Keyboard.dismiss()
             withAnimation { activeField = (activeField == field) ? nil : field }
         } label: {
             HStack {
@@ -568,6 +599,7 @@ struct TripFormView: View {
     }
 
     private func save() {
+        Keyboard.dismiss()
         let name = title.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
         guard endDate >= startDate else {

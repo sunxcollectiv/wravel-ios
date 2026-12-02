@@ -22,6 +22,10 @@ struct RoomDetailsPopup: View {
     /// without anything typed already discards.
     var onDelete: (() -> Void)? = nil
 
+    @FocusState private var focus: Field?
+
+    private enum Field { case type, number }
+
     /// The fields row's width, so the number can take a fixed share of it.
     @State private var rowWidth: CGFloat = 0
 
@@ -47,10 +51,13 @@ struct RoomDetailsPopup: View {
 
     private var fieldsRow: some View {
         HStack(alignment: .top, spacing: Self.fieldSpacing) {
-            field("Room type", placeholder: "e.g. King, City View", text: text(\.roomType))
+            field("Room type", placeholder: "e.g. King, City View", text: text(\.roomType), focus: .type)
+                .submitLabel(.next)
+                .onSubmit { focus = .number }
                 .frame(maxWidth: .infinity)
             // Abbreviated: "Room number" doesn't fit a quarter of the row.
-            field("Room No.", placeholder: "412", text: text(\.roomNumber))
+            field("Room No.", placeholder: "412", text: text(\.roomNumber), focus: .number)
+                .submitLabel(.done)
                 .frame(width: rowWidth > 0 ? numberWidth : nil)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
@@ -107,6 +114,7 @@ struct RoomDetailsPopup: View {
     private func assignableRow(_ member: TripMember) -> some View {
         let isIn = room.occupants.contains(member.id)
         return Button {
+            focus = nil
             withAnimation(.snappy(duration: 0.15)) {
                 if isIn {
                     room.occupants.removeAll { $0 == member.id }
@@ -171,11 +179,12 @@ struct RoomDetailsPopup: View {
     }
 
     /// A label over its text field.
-    private func field(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+    private func field(_ label: String, placeholder: String, text: Binding<String>, focus field: Field) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             self.label(label)
             TextField(placeholder, text: text, prompt: appFieldPrompt(placeholder))
                 .textInputAutocapitalization(.words)
+                .focused($focus, equals: field)
                 .appField()
         }
     }

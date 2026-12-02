@@ -43,7 +43,8 @@ struct MemberInvitePopup: View {
             }
         }
         .popupCard(onClose: onClose)
-        .onAppear { isFocused = true }
+        // Straight to typing only when there's nobody to look through first.
+        .onAppear { isFocused = emails.isEmpty }
     }
 
     private var inviteList: some View {

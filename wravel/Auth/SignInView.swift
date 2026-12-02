@@ -10,12 +10,17 @@ struct SignInView: View {
         case signIn, signUp
     }
 
+    /// The fields Return steps through; the password is a different field revealed.
+    fileprivate enum Field { case name, email, hiddenPassword, revealedPassword }
+
     @Environment(AuthStore.self) private var auth
 
     @State private var mode: Mode = .signIn
     @State private var name = ""
     @State private var email = ""
     @State private var password = ""
+    @State private var isPasswordRevealed = false
+    @FocusState private var focus: Field?
     @State private var isWorking = false
     @State private var errorMessage: String?
 
@@ -29,15 +34,30 @@ struct SignInView: View {
                         TextField("Name", text: $name, prompt: appFieldPrompt("Name"))
                             .textContentType(.name)
                             .textInputAutocapitalization(.words)
+                            .focused($focus, equals: .name)
+                            .submitLabel(.next)
+                            .onSubmit { focus = .email }
                             .fieldStyle()
+                            .edgesStartTyping { focus = .name }
                     }
                     TextField("Email", text: $email, prompt: appFieldPrompt("Email"))
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($focus, equals: .email)
+                        .submitLabel(.next)
+                        .onSubmit { focus = isPasswordRevealed ? .revealedPassword : .hiddenPassword }
                         .fieldStyle()
-                    PasswordField(text: $password, contentType: mode == .signIn ? .password : .newPassword)
+                        .edgesStartTyping { focus = .email }
+                    PasswordField(
+                        text: $password,
+                        isRevealed: $isPasswordRevealed,
+                        focus: $focus,
+                        contentType: mode == .signIn ? .password : .newPassword
+                    )
+                    .submitLabel(.go)
+                    .onSubmit(submit)
                 }
 
                 if let errorMessage {
@@ -76,6 +96,7 @@ struct SignInView: View {
             .padding(24)
             .padding(.top, 60)
             .animation(.steepEase(duration: 0.4), value: errorMessage)
+            .tapOutsideDismissesKeyboard()
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(white: 0.05).ignoresSafeArea())
@@ -97,6 +118,9 @@ struct SignInView: View {
     }
 
     private func submit() {
+        // Return can submit again while the first try is still going.
+        guard !isWorking else { return }
+        focus = nil
         errorMessage = nil
         isWorking = true
         Task {
@@ -117,12 +141,9 @@ struct SignInView: View {
 /// hides the text, keeping the keyboard up across the switch.
 private struct PasswordField: View {
     @Binding var text: String
+    @Binding var isRevealed: Bool
+    let focus: FocusState<SignInView.Field?>.Binding
     let contentType: UITextContentType
-
-    @State private var isRevealed = false
-    @FocusState private var focus: Field?
-
-    private enum Field { case hidden, revealed }
 
     var body: some View {
         ZStack {
@@ -136,10 +157,10 @@ private struct PasswordField: View {
                 TextField("Password", text: $text, prompt: appFieldPrompt("Password"))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .focused($focus, equals: .revealed)
+                    .focused(focus, equals: .revealedPassword)
             } else {
                 SecureField("Password", text: $text, prompt: appFieldPrompt("Password"))
-                    .focused($focus, equals: .hidden)
+                    .focused(focus, equals: .hiddenPassword)
             }
         }
         .textContentType(contentType)
@@ -147,13 +168,14 @@ private struct PasswordField: View {
         // Keep the text clear of the eye on both sides so it stays centered.
         .padding(.horizontal, 30)
         .appField()
+        .edgesStartTyping { focus.wrappedValue = isRevealed ? .revealedPassword : .hiddenPassword }
         .overlay(alignment: .trailing) {
             Button {
-                let wasFocused = focus != nil
+                let wasFocused = focus.wrappedValue == .hiddenPassword || focus.wrappedValue == .revealedPassword
                 isRevealed.toggle()
                 if wasFocused {
                     // The new field exists only after this update, so focus it next pass.
-                    Task { @MainActor in focus = isRevealed ? .revealed : .hidden }
+                    Task { @MainActor in focus.wrappedValue = isRevealed ? .revealedPassword : .hiddenPassword }
                 }
             } label: {
                 Image(systemName: isRevealed ? "eye.slash" : "eye")

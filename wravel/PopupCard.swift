@@ -18,6 +18,8 @@ struct PopupCard: ViewModifier {
     /// The gap between a card and the screen edge on phones.
     static let sideMargin: CGFloat = 16
     static let cornerRadius: CGFloat = 20
+    /// The coordinate space of a card's whole content, scrolled or not.
+    static let contentSpace = NamedCoordinateSpace.named("PopupCardContent")
 
     /// The content's natural height, padding included.
     @State private var contentHeight: CGFloat = 0
@@ -56,6 +58,12 @@ struct PopupCard: ViewModifier {
             content
                 .padding(20)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0) }
+                .coordinateSpace(Self.contentSpace)
+                .environment(\.popupCardFits, fits)
+                .environment(\.popupCardShownHeight, shownHeight)
+                .environment(\.scrollPopupCard) { y in
+                    withAnimation(Self.resizeAnimation) { position.scrollTo(y: y) }
+                }
         }
         .frame(maxHeight: contentHeight > 0 ? contentHeight : nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
@@ -236,6 +244,50 @@ extension EnvironmentValues {
     /// Height of the visible area a `DimmedPopup` fills (above the keyboard when it's
     /// up), measured in `DimmedPopup.space`; zero outside a popup.
     @Entry var popupVisibleHeight: CGFloat = 0
+
+    /// Whether a popup card's content fits without scrolling, and so may draw past the
+    /// card's edge; scrolled content is clipped to it.
+    @Entry var popupCardFits = true
+
+    /// How much of a popup card's content shows at once.
+    @Entry var popupCardShownHeight: CGFloat = 0
+
+    /// Scrolls a popup card to a height in its content; nil outside one.
+    @Entry var scrollPopupCard: ((CGFloat) -> Void)?
+}
+
+/// Scrolls a popup card so a field being typed in shows in full, with a gap under it,
+/// when the keyboard leaves the card too short for all of its content.
+private struct StaysInPopupCard: ViewModifier {
+    let isFocused: Bool
+
+    @Environment(\.popupCardShownHeight) private var shownHeight
+    @Environment(\.scrollPopupCard) private var scroll
+    /// The field's bottom edge in the card's content.
+    @State private var bottom: CGFloat = 0
+
+    private static let gap: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: PopupCard.contentSpace).maxY } action: { bottom = $0 }
+            .onChange(of: shownHeight) {
+                guard isFocused else { return }
+                Keyboard.afterSettling { reveal() }
+            }
+    }
+
+    private func reveal() {
+        guard isFocused else { return }
+        scroll?(max(0, bottom + Self.gap - shownHeight))
+    }
+}
+
+extension View {
+    /// Keeps a field inside a popup card in full view while it's typed in.
+    func staysInPopupCard(while isFocused: Bool) -> some View {
+        modifier(StaysInPopupCard(isFocused: isFocused))
+    }
 }
 
 /// A chevron with a bar across its tip, pointing to the top or bottom edge: like

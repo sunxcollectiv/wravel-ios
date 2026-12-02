@@ -184,6 +184,8 @@ struct DateTimePopup: View {
     /// Makes `field` the side being edited, reseeding the controls from its value.
     private func activate(_ field: Field) {
         guard field != activeField else { return }
+        // Now, while this side is still the one it's for.
+        if isZoneFieldFocused { settleZoneQuery() }
         isZoneFieldFocused = false
         let seed = Self.seed(
             date: field == .start ? start : end,
@@ -221,6 +223,36 @@ struct DateTimePopup: View {
     }
 
     var body: some View {
+        card
+            .onChange(of: isZoneFieldFocused) { _, isFocused in
+                if !isFocused {
+                    settleZoneQuery()
+                } else if let zone {
+                    // The date may have changed since, and with it EST or EDT; text
+                    // unlike the zone's label reads as a search.
+                    zoneQuery = zoneLabel(zone)
+                }
+            }
+    }
+
+    /// Tidies what's left in the zone field once it's done with: emptied, it removes
+    /// the zone; text that was never matched to one goes back to the zone that's set.
+    private func settleZoneQuery() {
+        if zoneQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+            zone = nil
+            zoneQuery = ""
+        } else {
+            zoneQuery = zone.map(zoneLabel) ?? ""
+        }
+    }
+
+    /// Closes the popup, first settling the zone field if it's still being typed in.
+    private func close() {
+        if isZoneFieldFocused { settleZoneQuery() }
+        onClose()
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 16) {
             rangeHeader
 
@@ -246,13 +278,14 @@ struct DateTimePopup: View {
             )
 
             zoneField
+                .staysInPopupCard(while: isZoneFieldFocused)
 
             if offersEndDurations {
                 endDurations
             }
         }
         // Black with a light gray edge so the card stands out against the dimmed form.
-        .popupCard(background: .black, border: .white.opacity(0.3), onClose: onClose)
+        .popupCard(background: .black, border: .white.opacity(0.3), onClose: close)
         .onChange(of: selectedDate) { _, newDate in
             // Animated so the header's date and time roll to the new value.
             if let newDate { withAnimation(.snappy(duration: 0.25)) { date = newDate } }
@@ -319,6 +352,9 @@ struct DateTimePopup: View {
     /// (or refreshing its controls when already there).
     private func setEnd(minutesAfterStart minutes: Int) {
         guard let start else { return }
+        // Now, while the side the zone field was typed for is still the active one.
+        if isZoneFieldFocused { settleZoneQuery() }
+        isZoneFieldFocused = false
         let newEnd = start.addingTimeInterval(TimeInterval(minutes * 60))
         withAnimation(.snappy(duration: 0.25)) { end = newEnd }
         guard activeField == .end else { return activate(.end) }
@@ -469,9 +505,15 @@ struct DateTimePopup: View {
         date ?? selectedDay ?? tripDates?.lowerBound ?? .now
     }
 
+    /// Whether there's something typed to search for, besides the chosen zone's label.
+    private var isSearchingZones: Bool {
+        isZoneFieldFocused && zoneQuery != zone.map(zoneLabel)
+            && !zoneQuery.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     /// Zones matching what's typed, hidden once the text is the chosen zone's label.
     private var zoneResults: [TimeZone] {
-        guard isZoneFieldFocused, zoneQuery != zone.map(zoneLabel) else { return [] }
+        guard isSearchingZones else { return [] }
         return TimeZoneSearch.matches(zoneQuery, at: zoneReferenceDate)
     }
 
@@ -518,20 +560,24 @@ struct DateTimePopup: View {
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: DimmedPopup<EmptyView>.space).maxY } action: {
             zoneFieldBottom = $0
         }
-        .overlay(alignment: showsZoneResultsAbove ? .bottom : .top) {
-            if !zoneResults.isEmpty {
-                // Start level with the field, then slide a field's height (plus a small
-                // gap) up or down so the list sits just clear of it.
-                zoneResultsList
-                    .fixedSize(horizontal: false, vertical: true)
-                    .offset(y: (Self.zoneFieldHeight + Self.zoneResultsGap) * (showsZoneResultsAbove ? -1 : 1))
-            }
-        }
+        .modifier(FloatingZoneResults(
+            isShowing: isSearchingZones,
+            lacksRoomBelow: lacksZoneRoomBelow,
+            distance: Self.zoneFieldHeight + Self.zoneResultsGap,
+            list: zoneResultsList
+        ))
     }
 
-    /// The floating list of matching zones.
+    /// The floating list of matching zones, or a line saying there are none.
     private var zoneResultsList: some View {
         VStack(spacing: 0) {
+            if zoneResults.isEmpty {
+                Text("No matching time zones")
+                    .font(.footnote)
+                    .foregroundStyle(Color.appForeground.opacity(0.6))
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: Self.zoneResultRowHeight, alignment: .leading)
+            }
             ForEach(Array(zoneResults.enumerated()), id: \.element.identifier) { index, match in
                 if index > 0 {
                     Rectangle()
@@ -572,16 +618,18 @@ struct DateTimePopup: View {
         .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
     }
 
-    /// Whether the suggestion list opens above the field: when the room left below it
-    /// in the visible area (above the keyboard, when it's up) can't fit the list.
-    private var showsZoneResultsAbove: Bool {
+    /// Whether the room left below the field in the visible area (above the keyboard,
+    /// when it's up) can't fit the suggestion list.
+    private var lacksZoneRoomBelow: Bool {
         let roomBelow = popupVisibleHeight - zoneFieldBottom - Self.zoneResultsEdgeMargin
         return popupVisibleHeight > 0 && roomBelow < zoneResultsHeight + Self.zoneResultsGap
     }
 
-    /// Height of the suggestion list: its fixed-height rows plus the dividers between.
+    /// Height of the suggestion list: its fixed-height rows (one when nothing matches)
+    /// plus the dividers between.
     private var zoneResultsHeight: CGFloat {
-        CGFloat(zoneResults.count) * Self.zoneResultRowHeight + CGFloat(max(zoneResults.count - 1, 0))
+        let rows = max(zoneResults.count, 1)
+        return CGFloat(rows) * Self.zoneResultRowHeight + CGFloat(rows - 1)
     }
 
     /// A section per month the trip touches: the month's name over its days, inset to
@@ -621,6 +669,7 @@ struct DateTimePopup: View {
         let fill = day.isInTrip ? 0.14 : (isWeekend ? 0.09 : 0.06)
         let showsWeekendLine = isWeekend && day.isInTrip && !isSelected
         return Button {
+            isZoneFieldFocused = false
             withAnimation(.snappy(duration: 0.15)) { selectedDay = day.date }
         } label: {
             Color.clear
@@ -757,6 +806,7 @@ struct DateTimePopup: View {
     /// ticks get finer, lit while on. Back to quarters, the minute snaps to the nearest.
     private var minuteStepToggle: some View {
         Button {
+            isZoneFieldFocused = false
             withAnimation(.snappy(duration: 0.2)) {
                 usesMinuteSteps.toggle()
                 if !usesMinuteSteps {
@@ -815,6 +865,7 @@ struct DateTimePopup: View {
     /// A tappable plain-text choice, full white when selected and half opacity otherwise.
     private func textChoice(_ label: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button {
+            isZoneFieldFocused = false
             withAnimation(.snappy(duration: 0.15), action)
         } label: {
             Text(label)
@@ -846,6 +897,7 @@ struct DateTimePopup: View {
     private func hourCell(_ hour: Int, onSelect: @escaping () -> Void) -> some View {
         let isSelected = selectedHour == hour
         return Button {
+            isZoneFieldFocused = false
             withAnimation(.snappy(duration: 0.15)) { selectedHour = hour }
             onSelect()
         } label: {
@@ -861,6 +913,29 @@ struct DateTimePopup: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(hour) o'clock")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Floats the zone suggestions clear of their field: below it, or above when there
+/// isn't room below or the card scrolls, which would cut the list off at its edge.
+private struct FloatingZoneResults<List: View>: ViewModifier {
+    let isShowing: Bool
+    let lacksRoomBelow: Bool
+    /// How far the list slides from level with the field: the field's height and a gap.
+    let distance: CGFloat
+    let list: List
+
+    @Environment(\.popupCardFits) private var cardFits
+
+    func body(content: Content) -> some View {
+        let opensAbove = lacksRoomBelow || !cardFits
+        content.overlay(alignment: opensAbove ? .bottom : .top) {
+            if isShowing {
+                list
+                    .fixedSize(horizontal: false, vertical: true)
+                    .offset(y: distance * (opensAbove ? -1 : 1))
+            }
+        }
     }
 }
 
