@@ -24,7 +24,7 @@ enum AccountAPI {
         let tripsAsGuest: [TripRef]
     }
 
-    /// `DeletionTripRef`: a trip named in the eligibility check.
+    /// `TripRef`: a trip named in the eligibility check.
     struct TripRef: Codable, Equatable, Identifiable, DatedTrip {
         let id: String
         let title: String
@@ -45,7 +45,7 @@ enum AccountAPI {
         /// The same as `reason`, written for a person.
         let message: String
         /// For `registeredMembers`: the others on the trip with an account, who it can
-        /// be handed to. Organizers first, then by how long they've been on it.
+        /// be handed to. Organizers first, then in roster order.
         let registeredMembers: [TripMember]
 
         /// The reasons this app knows how to show; anything else falls back to `message`.
