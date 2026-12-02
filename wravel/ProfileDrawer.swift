@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// The account drawer on the trips screen: who's signed in, their credits, and
-/// signing out.
+/// The account drawer on the trips screen: who's signed in, their credits, their
+/// account, and signing out.
 struct ProfileDrawer: View {
     @Environment(AuthStore.self) private var auth
     @Environment(CreditStore.self) private var credits
@@ -15,6 +15,8 @@ struct ProfileDrawer: View {
     var onSignOut: () -> Void = {}
     /// Opens the credits page; the drawer closes as it does.
     var onOpenCredits: () -> Void = {}
+    /// Opens the account page; the drawer closes as it does.
+    var onOpenAccount: () -> Void = {}
 
     @State private var confirmingSignOut = false
 
@@ -33,7 +35,7 @@ struct ProfileDrawer: View {
 
             Button(action: onOpenCredits) {
                 HStack {
-                    Label("Credits", systemImage: "creditcard")
+                    DrawerLabel(title: "Credits", systemImage: "creditcard")
                         .font(.body.weight(.semibold))
                     Spacer()
                     if let balance = credits.balanceCents {
@@ -51,10 +53,24 @@ struct ProfileDrawer: View {
             .foregroundStyle(Color.appForeground)
             .padding(.bottom, 24)
 
+            Button(action: onOpenAccount) {
+                HStack {
+                    DrawerLabel(title: "Account", systemImage: "person.crop.circle")
+                        .font(.body.weight(.semibold))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.appForeground.opacity(0.5))
+                }
+                .contentShape(.rect)
+            }
+            .foregroundStyle(Color.appForeground)
+            .padding(.bottom, 24)
+
             Button {
                 confirmingSignOut = true
             } label: {
-                Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+                DrawerLabel(title: "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
                     .font(.body.weight(.semibold))
             }
             .foregroundStyle(Color.appForeground)
@@ -73,6 +89,22 @@ struct ProfileDrawer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(Color.appForeground)
         .background(Color.drawerBackground.ignoresSafeArea())
+    }
+}
+
+/// A drawer row's title and icon, the icons in one column so the titles line up
+/// whatever each symbol's width.
+private struct DrawerLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .frame(width: 28)
+        }
     }
 }
 

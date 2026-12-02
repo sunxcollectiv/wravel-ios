@@ -79,6 +79,12 @@ extension Trip {
 
     /// A human-readable date range, e.g. "Nov 1 – Nov 5, 2026".
     var dateRangeText: String {
+        Self.dateRangeText(startDate: startDate, endDate: endDate)
+    }
+
+    /// The same for any pair of "yyyy-MM-dd" dates, e.g. a trip the server names
+    /// without sending the whole `Trip`.
+    static func dateRangeText(startDate: String, endDate: String) -> String {
         guard let start = Self.isoDate.date(from: startDate),
               let end = Self.isoDate.date(from: endDate) else {
             return "\(startDate) – \(endDate)"

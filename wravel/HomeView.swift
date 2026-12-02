@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var pricing = PricingStore()
     @State private var showingNotifications = false
     @State private var showingCredits = false
+    @State private var showingAccount = false
     @State private var showingAddTrip = false
     /// The trip whose itinerary is pushed, by id so the screen reads the latest copy.
     @State private var openedTripId: String?
@@ -35,12 +36,15 @@ struct HomeView: View {
     ]
 
     var body: some View {
-        LeadingDrawer(isOpen: $isDrawerOpen, edgeSwipeEnabled: openedTripId == nil && !showingNotifications && !showingCredits) {
+        LeadingDrawer(isOpen: $isDrawerOpen, edgeSwipeEnabled: openedTripId == nil && !showingNotifications && !showingCredits && !showingAccount) {
             tripsStack
         } drawer: {
             ProfileDrawer(onSignOut: { isDrawerOpen = false }, onOpenCredits: {
                 withAnimation(.snappy(duration: 0.3)) { isDrawerOpen = false }
                 showingCredits = true
+            }, onOpenAccount: {
+                withAnimation(.snappy(duration: 0.3)) { isDrawerOpen = false }
+                showingAccount = true
             })
         }
         // For the drawer's balance, the credits page, and buying credits from a trip form.
@@ -130,6 +134,9 @@ struct HomeView: View {
                 .navigationDestination(isPresented: $showingCredits) {
                     CreditsView()
                 }
+                .navigationDestination(isPresented: $showingAccount) {
+                    AccountView()
+                }
                 .task { await store.load() }
                 .onChange(of: connectivity.isConnected) { _, isConnected in
                     // Back online: swap the saved copy for the server's.
@@ -180,6 +187,7 @@ struct HomeView: View {
         isDrawerOpen = false
         showingNotifications = false
         showingCredits = false
+        showingAccount = false
         openedTripId = trip.id
     }
 
