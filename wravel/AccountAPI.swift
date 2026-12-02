@@ -19,8 +19,9 @@ enum AccountAPI {
         /// Owned trips with nobody else on them, or only guests without an account,
         /// which are deleted with the account.
         let tripsToDelete: [DeletedTrip]
-        /// Trips they're on but don't own, which they're taken off.
-        let tripsToLeave: [TripRef]
+        /// Trips they're on but don't own, which they stay on as a guest without an
+        /// account: the email and any name the organizer gave them.
+        let tripsAsGuest: [TripRef]
     }
 
     /// `DeletionTripRef`: a trip named in the eligibility check.
@@ -73,4 +74,15 @@ enum AccountAPI {
     }
 
     static let deletionEligibility = Endpoint(path: "/users/me/deletion-eligibility")
+
+    /// `AccountDeletionRequest`: the password, checked again before anything goes.
+    struct DeletionRequest: Encodable {
+        let password: String
+    }
+
+    /// Deletes the account for good. 401 for a wrong password; 409 while a trip still
+    /// blocks it (the eligibility check says which).
+    static func delete(password: String) -> Endpoint {
+        Endpoint(path: "/users/me", method: .delete, body: DeletionRequest(password: password), checksPassword: true)
+    }
 }

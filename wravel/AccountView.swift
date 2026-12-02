@@ -33,20 +33,21 @@ struct AccountView: View {
 
 /// Deleting the account. On opening it asks the server whether the account can go,
 /// then shows what's in the way (if anything), the trips that go with it, the trips
-/// they'd be taken off, and the credits they'd lose, with a delete button that's only
-/// active when nothing is in the way.
+/// they'd stay on as a guest, and the credits they'd lose, with a delete button that's only
+/// active when nothing is in the way. It asks for the password before deleting.
 struct DeleteAccountView: View {
     var api: APIClient = .shared
 
     @State private var eligibility: AccountAPI.DeletionEligibility?
     @State private var errorMessage: String?
     @State private var isLoading = false
+    @State private var confirming = false
 
     var body: some View {
         Group {
             if let eligibility {
                 DeleteAccountContent(eligibility: eligibility, onDelete: {
-                    // TODO: confirm with the password, then DELETE /users/me.
+                    withAnimation(.snappy(duration: 0.2)) { confirming = true }
                 })
             } else if let errorMessage {
                 ContentUnavailableView {
@@ -70,10 +71,30 @@ struct DeleteAccountView: View {
                 }
             }
         }
-        .accountPageStyle(title: "Delete Account")
+        .accountPageStyle(title: "Delete Account", dimmed: confirming)
+        .overlay { confirmPopup }
+        .offlinePillNearBottom(isActive: confirming)
         // Every time the page opens, so it reflects trips handed off since.
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private func closeConfirm() {
+        withAnimation(.snappy(duration: 0.2)) { confirming = false }
+    }
+
+    /// The password popup over a dimmed page; tapping outside closes it.
+    @ViewBuilder
+    private var confirmPopup: some View {
+        if confirming {
+            DimmedPopup(onClose: closeConfirm) {
+                DeleteAccountPopup(onClose: closeConfirm, onBlocked: {
+                    // A trip was added or changed since the check: show what's in the way now.
+                    closeConfirm()
+                    Task { await load() }
+                })
+            }
+        }
     }
 
     private func load() async {
@@ -135,16 +156,16 @@ struct DeleteAccountContent: View {
                 }
             }
 
-            if !eligibility.tripsToLeave.isEmpty {
+            if !eligibility.tripsAsGuest.isEmpty {
                 Section {
-                    ForEach(eligibility.tripsToLeave) { trip in
-                        TripRefRow(title: trip.title, dates: trip.dateRangeText, systemImage: "rectangle.portrait.and.arrow.right")
+                    ForEach(eligibility.tripsAsGuest) { trip in
+                        TripRefRow(title: trip.title, dates: trip.dateRangeText, systemImage: "person.crop.circle.badge.questionmark")
                             .accountRow()
                     }
                 } header: {
-                    sectionHeader("Trips you'll be removed from")
+                    sectionHeader("Trips you'll stay on as a guest")
                 } footer: {
-                    sectionFooter("These stay with their owners. Your private items on them are deleted.")
+                    sectionFooter("You stay on these under your email, without an account, so the group can keep planning around you. Private items only you could see are deleted. Sign up again with the same email to rejoin them.")
                 }
             }
 
@@ -233,6 +254,110 @@ struct DeleteAccountContent: View {
             .font(.subheadline)
             .foregroundStyle(Color.appForeground.opacity(0.7))
             .accountRow()
+    }
+}
+
+/// Asks for the password, then deletes the account. On success the app signs out,
+/// which takes the user back to sign in, so there's nothing to close.
+struct DeleteAccountPopup: View {
+    @Environment(AuthStore.self) private var auth
+
+    let onClose: () -> Void
+    /// Called when the server refuses because a trip still blocks the deletion.
+    let onBlocked: () -> Void
+
+    @State private var password = ""
+    @State private var isDeleting = false
+    @State private var errorMessage: String?
+    @FocusState private var passwordFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Delete Account", systemImage: "trash.fill")
+                .font(.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .tracking(1)
+                .foregroundStyle(Color.appError)
+
+            Text("Delete your account for good?")
+                .font(.headline)
+
+            Text("Your account, the trips listed on this page and your credits are deleted right away. This can't be undone.")
+                .font(.subheadline)
+                .foregroundStyle(Color.appForeground.opacity(0.7))
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Enter your password to confirm")
+                    .formLabel()
+                SecureField("Password", text: $password, prompt: appFieldPrompt("Password"))
+                    .textContentType(.password)
+                    .focused($passwordFocused)
+                    .submitLabel(.done)
+                    .onSubmit(delete)
+                    .appField()
+                    .disabled(isDeleting)
+                    .onChange(of: password) {
+                        // Once they start retyping; clearing the field after a wrong
+                        // guess keeps the message.
+                        if !password.isEmpty { errorMessage = nil }
+                    }
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(Color.appError)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button(action: delete) {
+                ZStack {
+                    Text("Delete Account")
+                        .opacity(isDeleting ? 0 : 1)
+                    if isDeleting {
+                        ProgressView().tint(.white)
+                    }
+                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Color.appError.opacity(canDelete || isDeleting ? 1 : 0.4), in: .rect(cornerRadius: appFieldCornerRadius))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canDelete)
+            .padding(.top, 4)
+        }
+        .popupCard(onClose: onClose)
+        .onAppear { passwordFocused = true }
+    }
+
+    private var canDelete: Bool { !password.isEmpty && !isDeleting }
+
+    private func delete() {
+        guard canDelete else { return }
+        isDeleting = true
+        errorMessage = nil
+        Task {
+            do {
+                try await auth.deleteAccount(password: password)
+                // Signed out: the app leaves for sign in.
+            } catch APIError.server(status: 409, _) {
+                isDeleting = false
+                onBlocked()
+            } catch APIError.server(status: 401, _) {
+                // Enabled again before focusing, or the field can't take focus.
+                isDeleting = false
+                password = ""
+                errorMessage = "That password isn't right. Try again."
+                // Next pass: submitting from the keyboard has just ended the focus.
+                Task { @MainActor in passwordFocused = true }
+            } catch {
+                isDeleting = false
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -368,8 +493,9 @@ private extension View {
             .listRowSeparatorTint(Color.appForeground.opacity(0.12))
     }
 
-    /// The account pages' backdrop and bar, matching the credits page.
-    func accountPageStyle(title: String) -> some View {
+    /// The account pages' backdrop and bar, matching the credits page. `dimmed` fades
+    /// the title and hides the back button while a popup covers the page.
+    func accountPageStyle(title: String, dimmed: Bool = false) -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollContentBackground(.hidden)
             .containerBackground(LinearGradient.tripsBackground, for: .navigation)
@@ -379,6 +505,19 @@ private extension View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                // Drawn here rather than by the system, so it can dim with the page under
+                // a popup (the bar sits above the popup's backdrop).
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .opacity(dimmed ? 0.2 : 1)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+            // Hiding the whole bar would shift the page up under the popup.
+            .navigationBarBackButtonHidden(dimmed)
     }
 }
 
@@ -412,7 +551,7 @@ private extension AccountAPI.DeletionEligibility {
                 .init(id: "d2", title: "Family reunion", startDate: "2027-07-10", endDate: "2027-07-14",
                       guests: [member("g1", "Grandma", "grandma@example.com", account: false)]),
             ],
-            tripsToLeave: [.init(id: "l1", title: "Sam's birthday trip", startDate: "2027-02-14", endDate: "2027-02-16")]
+            tripsAsGuest: [.init(id: "l1", title: "Sam's birthday trip", startDate: "2027-02-14", endDate: "2027-02-16")]
         )
     }
 }
@@ -422,6 +561,13 @@ private extension AccountAPI.DeletionEligibility {
         DeleteAccountContent(eligibility: .sample(blocking: true))
             .accountPageStyle(title: "Delete Account")
     }
+}
+
+#Preview("Confirm") {
+    DimmedPopup(onClose: {}) {
+        DeleteAccountPopup(onClose: {}, onBlocked: {})
+    }
+    .environment(AuthStore())
 }
 
 #Preview("Can delete") {
