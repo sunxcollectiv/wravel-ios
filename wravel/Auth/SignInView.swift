@@ -11,7 +11,10 @@ struct SignInView: View {
     }
 
     /// The fields Return steps through; the password is a different field revealed.
-    fileprivate enum Field { case name, email, hiddenPassword, revealedPassword }
+    fileprivate enum Field { case name, email, hiddenPassword, revealedPassword, code }
+
+    /// How long the server waits before it will send another code.
+    private static let resendInterval: TimeInterval = 60
 
     @Environment(AuthStore.self) private var auth
 
@@ -23,83 +26,172 @@ struct SignInView: View {
     @FocusState private var focus: Field?
     @State private var isWorking = false
     @State private var errorMessage: String?
+    /// Set once a code has been emailed: the screen asks for it instead of the form.
+    @State private var verifyingEmail: String?
+    @State private var code = ""
+    @State private var codeSentAt = Date.distantPast
+    @State private var notice: String?
 
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
                 header
 
-                VStack(spacing: 12) {
-                    if mode == .signUp {
-                        TextField("Name", text: $name, prompt: appFieldPrompt("Name"))
-                            .textContentType(.name)
-                            .textInputAutocapitalization(.words)
-                            .focused($focus, equals: .name)
-                            .submitLabel(.next)
-                            .onSubmit { focus = .email }
-                            .fieldStyle()
-                            .edgesStartTyping { focus = .name }
-                    }
-                    TextField("Email", text: $email, prompt: appFieldPrompt("Email"))
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .email)
-                        .submitLabel(.next)
-                        .onSubmit { focus = isPasswordRevealed ? .revealedPassword : .hiddenPassword }
-                        .fieldStyle()
-                        .edgesStartTyping { focus = .email }
-                    PasswordField(
-                        text: $password,
-                        isRevealed: $isPasswordRevealed,
-                        focus: $focus,
-                        contentType: mode == .signIn ? .password : .newPassword
-                    )
-                    .submitLabel(.go)
-                    .onSubmit(submit)
+                if let verifyingEmail {
+                    verification(for: verifyingEmail)
+                } else {
+                    form
                 }
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(Color.appError)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(Color.appError.opacity(0.15), in: .rect(cornerRadius: appFieldCornerRadius))
-                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
-                }
-
-                Button(action: submit) {
-                    Group {
-                        if isWorking {
-                            ProgressView()
-                        } else {
-                            Text(mode == .signIn ? "Sign In" : "Create Account")
-                                .bold()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: appFieldCornerRadius))
-                .disabled(isWorking)
-
-                Button(mode == .signIn ? "Don't have an account? Sign up" : "Already have an account? Sign in") {
-                    withAnimation {
-                        mode = mode == .signIn ? .signUp : .signIn
-                        errorMessage = nil
-                    }
-                }
-                .font(.footnote)
             }
             .padding(24)
             .padding(.top, 60)
             .animation(.steepEase(duration: 0.4), value: errorMessage)
+            .animation(.steepEase(duration: 0.4), value: verifyingEmail)
             .tapOutsideDismissesKeyboard()
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(white: 0.05).ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var form: some View {
+        VStack(spacing: 12) {
+            if mode == .signUp {
+                TextField("Name", text: $name, prompt: appFieldPrompt("Name"))
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .focused($focus, equals: .name)
+                    .submitLabel(.next)
+                    .onSubmit { focus = .email }
+                    .fieldStyle()
+                    .edgesStartTyping { focus = .name }
+            }
+            TextField("Email", text: $email, prompt: appFieldPrompt("Email"))
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .email)
+                .submitLabel(.next)
+                .onSubmit { focus = isPasswordRevealed ? .revealedPassword : .hiddenPassword }
+                .fieldStyle()
+                .edgesStartTyping { focus = .email }
+            PasswordField(
+                text: $password,
+                isRevealed: $isPasswordRevealed,
+                focus: $focus,
+                contentType: mode == .signIn ? .password : .newPassword
+            )
+            .submitLabel(.go)
+            .onSubmit(submit)
+        }
+
+        errorBanner
+
+        Button(action: submit) {
+            Group {
+                if isWorking {
+                    ProgressView()
+                } else {
+                    Text(mode == .signIn ? "Sign In" : "Create Account")
+                        .bold()
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: appFieldCornerRadius))
+        .disabled(isWorking)
+
+        Button(mode == .signIn ? "Don't have an account? Sign up" : "Already have an account? Sign in") {
+            withAnimation {
+                mode = mode == .signIn ? .signUp : .signIn
+                errorMessage = nil
+            }
+        }
+        .font(.footnote)
+    }
+
+    /// Entering the code that was emailed to `email`, which finishes signing up (or in).
+    @ViewBuilder
+    private func verification(for email: String) -> some View {
+        VStack(spacing: 6) {
+            Text("We sent a 6-digit code to")
+                .foregroundStyle(.secondary)
+            Text(email)
+                .bold()
+        }
+        .font(.subheadline)
+        .multilineTextAlignment(.center)
+
+        TextField("Code", text: $code, prompt: appFieldPrompt("6-digit code"))
+            .textContentType(.oneTimeCode)
+            .keyboardType(.numberPad)
+            .font(.title3.monospacedDigit())
+            .focused($focus, equals: .code)
+            .fieldStyle()
+            .edgesStartTyping { focus = .code }
+            .onChange(of: code) { _, new in
+                let digits = String(new.filter(\.isNumber).prefix(6))
+                if digits != new { code = digits }
+                // A full code (typed or filled from Mail) goes straight in.
+                if digits.count == 6 { verify() }
+            }
+
+        errorBanner
+
+        if let notice {
+            Text(notice)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+
+        Button(action: verify) {
+            Group {
+                if isWorking {
+                    ProgressView()
+                } else {
+                    Text("Confirm Email")
+                        .bold()
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: appFieldCornerRadius))
+        .disabled(isWorking)
+
+        VStack(spacing: 12) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let wait = Int((codeSentAt.addingTimeInterval(Self.resendInterval).timeIntervalSince(context.date)).rounded(.up))
+                Button(wait > 0 ? "Send a new code in \(wait)s" : "Send a new code") {
+                    resend(to: email)
+                }
+                .disabled(wait > 0 || isWorking)
+            }
+            Button("Use a different email") {
+                withAnimation {
+                    verifyingEmail = nil
+                    code = ""
+                    errorMessage = nil
+                    notice = nil
+                }
+            }
+        }
+        .font(.footnote)
+    }
+
+    @ViewBuilder
+    private var errorBanner: some View {
+        if let errorMessage {
+            Text(errorMessage)
+                .font(.footnote)
+                .foregroundStyle(Color.appError)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color.appError.opacity(0.15), in: .rect(cornerRadius: appFieldCornerRadius))
+                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+        }
     }
 
     private var header: some View {
@@ -112,7 +204,7 @@ struct SignInView: View {
                     .tracking(1)
             }
             .padding(.bottom, 16)
-            Text(mode == .signIn ? "Where are we going next?" : "Create your account")
+            Text(verifyingEmail != nil ? "Confirm your email" : mode == .signIn ? "Where are we going next?" : "Create your account")
                 .foregroundStyle(.secondary)
         }
     }
@@ -128,8 +220,54 @@ struct SignInView: View {
             do {
                 switch mode {
                 case .signIn: try await auth.signIn(email: email, password: password)
-                case .signUp: try await auth.signUp(name: name, email: email, password: password)
+                case .signUp: startVerifying(try await auth.signUp(name: name, email: email, password: password))
                 }
+            } catch AuthError.emailUnverified(let email) {
+                // Signed up earlier but never confirmed: the server just sent a new code.
+                startVerifying(email)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func startVerifying(_ email: String) {
+        code = ""
+        notice = nil
+        codeSentAt = .now
+        withAnimation { verifyingEmail = email }
+        focus = .code
+    }
+
+    private func verify() {
+        guard !isWorking, let verifyingEmail else { return }
+        errorMessage = nil
+        notice = nil
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                try await auth.verifyEmail(verifyingEmail, code: code)
+            } catch {
+                errorMessage = error.localizedDescription
+                code = ""
+                focus = .code
+            }
+        }
+    }
+
+    private func resend(to email: String) {
+        guard !isWorking else { return }
+        errorMessage = nil
+        notice = nil
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                try await auth.resendCode(to: email)
+                codeSentAt = .now
+                code = ""
+                notice = "We sent a new code. Any earlier code no longer works."
             } catch {
                 errorMessage = error.localizedDescription
             }

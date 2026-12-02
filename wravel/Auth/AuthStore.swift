@@ -20,12 +20,18 @@ enum AuthError: LocalizedError {
     case missingFields
     case invalidEmail
     case passwordTooShort
+    case missingCode
+    /// The password was right but the email isn't confirmed yet. The server has
+    /// emailed a new code to `email`, so the next step is entering it.
+    case emailUnverified(email: String)
 
     var errorDescription: String? {
         switch self {
         case .missingFields: "Please fill in all fields."
         case .invalidEmail: "Please enter a valid email address."
         case .passwordTooShort: "Password must be at least 8 characters."
+        case .missingCode: "Enter the 6-digit code from the email."
+        case .emailUnverified: "Confirm your email to sign in."
         }
     }
 }
@@ -56,18 +62,44 @@ final class AuthStore {
         }
     }
 
+    /// Throws `AuthError.emailUnverified` when the account hasn't confirmed its email
+    /// yet; the server has sent a new code, so go on to `verifyEmail`.
     func signIn(email: String, password: String) async throws {
         let email = try validate(email: email, password: password)
-        let session = try await api.send(AuthAPI.login(email: email, password: password), as: AuthAPI.Session.self)
-        save(session)
+        do {
+            let session = try await api.send(AuthAPI.login(email: email, password: password), as: AuthAPI.Session.self)
+            save(session)
+        } catch APIError.server(status: 403, _) {
+            // Login's only 403: right password, email not verified yet.
+            throw AuthError.emailUnverified(email: email)
+        }
     }
 
-    func signUp(name: String, email: String, password: String) async throws {
+    /// Creates the account and has the server email a code to confirm the address.
+    /// Doesn't sign in: that's `verifyEmail` with the code. Returns the email the
+    /// code went to.
+    func signUp(name: String, email: String, password: String) async throws -> String {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { throw AuthError.missingFields }
         let email = try validate(email: email, password: password)
-        let session = try await api.send(AuthAPI.register(email: email, password: password, displayName: name), as: AuthAPI.Session.self)
+        let sent = try await api.send(
+            AuthAPI.register(email: email, password: password, displayName: name), as: AuthAPI.VerificationSent.self
+        )
+        return sent.email
+    }
+
+    /// Confirms `email` with the code it was sent, which signs in.
+    func verifyEmail(_ email: String, code: String) async throws {
+        let code = code.filter(\.isNumber)
+        guard !code.isEmpty else { throw AuthError.missingCode }
+        let session = try await api.send(AuthAPI.verifyEmail(email: email, code: code), as: AuthAPI.Session.self)
         save(session)
+    }
+
+    /// Asks for a new code. The server sends at most one a minute, and answers the
+    /// same whether or not it sent one.
+    func resendCode(to email: String) async throws {
+        try await api.send(AuthAPI.resendCode(email: email))
     }
 
     func signOut() {
