@@ -66,7 +66,7 @@ struct TripMember: Codable, Identifiable, Equatable {
 
 extension Trip {
     /// Parses the API's "yyyy-MM-dd" calendar dates.
-    private static let isoDate: DateFormatter = {
+    fileprivate static let isoDate: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -74,25 +74,8 @@ extension Trip {
         return formatter
     }()
 
-    private static let monthDay = Date.FormatStyle.dateTime.month(.abbreviated).day()
-    private static let monthDayYear = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
-
-    /// A human-readable date range, e.g. "Nov 1 – Nov 5, 2026".
-    var dateRangeText: String {
-        Self.dateRangeText(startDate: startDate, endDate: endDate)
-    }
-
-    /// The same for any pair of "yyyy-MM-dd" dates, e.g. a trip the server names
-    /// without sending the whole `Trip`.
-    static func dateRangeText(startDate: String, endDate: String) -> String {
-        guard let start = Self.isoDate.date(from: startDate),
-              let end = Self.isoDate.date(from: endDate) else {
-            return "\(startDate) – \(endDate)"
-        }
-        let sameYear = Calendar.current.component(.year, from: start) == Calendar.current.component(.year, from: end)
-        let startText = (sameYear ? Self.monthDay : Self.monthDayYear).format(start)
-        return "\(startText) – \(Self.monthDayYear.format(end))"
-    }
+    fileprivate static let monthDay = Date.FormatStyle.dateTime.month(.abbreviated).day()
+    fileprivate static let monthDayYear = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
 
     /// The trip's first and last days as midnight in the device zone, or nil if either
     /// date doesn't parse.
@@ -118,6 +101,29 @@ extension Trip {
             .filter { $0.endDate < today }
             .sorted { ($0.startDate, $0.endDate) > ($1.startDate, $1.endDate) }
         return (upcoming, past)
+    }
+}
+
+/// A trip as the server names it: its title and "yyyy-MM-dd" dates. `Trip` and the
+/// smaller trip shapes some endpoints send (e.g. the account deletion check).
+protocol DatedTrip {
+    var title: String { get }
+    var startDate: String { get }
+    var endDate: String { get }
+}
+
+extension Trip: DatedTrip {}
+
+extension DatedTrip {
+    /// A human-readable date range, e.g. "Nov 1 – Nov 5, 2026".
+    var dateRangeText: String {
+        guard let start = Trip.isoDate.date(from: startDate),
+              let end = Trip.isoDate.date(from: endDate) else {
+            return "\(startDate) – \(endDate)"
+        }
+        let sameYear = Calendar.current.component(.year, from: start) == Calendar.current.component(.year, from: end)
+        let startText = (sameYear ? Trip.monthDay : Trip.monthDayYear).format(start)
+        return "\(startText) – \(Trip.monthDayYear.format(end))"
     }
 }
 

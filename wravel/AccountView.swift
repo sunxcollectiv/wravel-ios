@@ -27,7 +27,7 @@ struct AccountView: View {
                 .listRowBackground(Color.white.opacity(0.06))
             }
         }
-        .accountPageStyle(title: "Account")
+        .drawerPageStyle(title: "Account")
     }
 }
 
@@ -71,7 +71,7 @@ struct DeleteAccountView: View {
                 }
             }
         }
-        .accountPageStyle(title: "Delete Account", dimmed: confirming)
+        .drawerPageStyle(title: "Delete Account", dimmed: confirming)
         .overlay { confirmPopup }
         .offlinePillNearBottom(isActive: confirming)
         // Every time the page opens, so it reflects trips handed off since.
@@ -104,7 +104,6 @@ struct DeleteAccountView: View {
         if eligibility == nil { errorMessage = nil }
         do {
             eligibility = try await api.send(AccountAPI.deletionEligibility, as: AccountAPI.DeletionEligibility.self)
-            errorMessage = nil
         } catch {
             // A failed refresh keeps showing the last answer.
             if eligibility == nil { errorMessage = error.localizedDescription }
@@ -129,7 +128,7 @@ struct DeleteAccountContent: View {
             if !eligibility.blockingTrips.isEmpty {
                 Section {
                     ForEach(eligibility.blockingTrips) { trip in
-                        BlockingTripRow(trip: trip)
+                        TripMembersRow(blocking: trip)
                             .accountRow()
                     }
                 } header: {
@@ -144,7 +143,7 @@ struct DeleteAccountContent: View {
                     emptyRow("No trips will be deleted")
                 } else {
                     ForEach(eligibility.tripsToDelete) { trip in
-                        DeletedTripRow(trip: trip)
+                        TripMembersRow(deleted: trip)
                             .accountRow()
                     }
                 }
@@ -159,7 +158,7 @@ struct DeleteAccountContent: View {
             if !eligibility.tripsAsGuest.isEmpty {
                 Section {
                     ForEach(eligibility.tripsAsGuest) { trip in
-                        TripRefRow(title: trip.title, dates: trip.dateRangeText, systemImage: "person.crop.circle.badge.questionmark")
+                        TripRefRow(trip: trip, systemImage: "person.crop.circle.badge.questionmark")
                             .accountRow()
                     }
                 } header: {
@@ -197,25 +196,40 @@ struct DeleteAccountContent: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
     }
 
+    @ViewBuilder
     private var statusHeader: some View {
-        let blockingCount = eligibility.blockingTrips.count
-        return VStack(spacing: 10) {
-            Image(systemName: eligibility.canDelete ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        if eligibility.canDelete {
+            status(
+                systemImage: "checkmark.circle.fill", tint: .green,
+                title: "Your account can be deleted",
+                detail: "Review what will be deleted below before you continue."
+            )
+        } else {
+            let count = eligibility.blockingTrips.count
+            status(
+                systemImage: "exclamationmark.triangle.fill", tint: .appError,
+                title: "Your account can't be deleted yet",
+                detail: count == 1
+                    ? "Other people with Wravel accounts are on a trip you own. So they don't lose it, you'll need to deal with it first."
+                    : "Other people with Wravel accounts are on \(count) trips you own. So they don't lose them, you'll need to deal with each one first."
+            )
+        }
+    }
+
+    private func status(systemImage: String, tint: Color, title: String, detail: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: systemImage)
                 .font(.system(size: 40))
-                .foregroundStyle(eligibility.canDelete ? Color.green : Color.appError)
-            Text(eligibility.canDelete ? "Your account can be deleted" : "Your account can't be deleted yet")
+                .foregroundStyle(tint)
+            Text(title)
                 .font(.title3.bold())
-                .multilineTextAlignment(.center)
-            Text(eligibility.canDelete
-                 ? "Review what will be deleted below before you continue."
-                 : "Other people with Wravel accounts are on \(blockingCount == 1 ? "a trip" : "\(blockingCount) trips") you own. So they don't lose \(blockingCount == 1 ? "it" : "them"), you'll need to deal with \(blockingCount == 1 ? "it" : "each one") first.")
+            Text(detail)
                 .font(.subheadline)
                 .foregroundStyle(Color.appForeground.opacity(0.7))
-                .multilineTextAlignment(.center)
         }
+        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
     }
@@ -237,10 +251,7 @@ struct DeleteAccountContent: View {
     }
 
     private func sectionHeader(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.appForeground.opacity(0.7))
-            .textCase(nil)
+        Text(text).drawerSectionHeader()
     }
 
     private func sectionFooter(_ text: String) -> some View {
@@ -327,6 +338,7 @@ struct DeleteAccountPopup: View {
             }
             .buttonStyle(.plain)
             .disabled(!canDelete)
+            .requiresConnection()
             .padding(.top, 4)
         }
         .popupCard(onClose: onClose)
@@ -363,8 +375,7 @@ struct DeleteAccountPopup: View {
 
 /// A trip's title and dates beside an icon.
 private struct TripRefRow: View {
-    let title: String
-    let dates: String
+    let trip: any DatedTrip
     let systemImage: String
     var tint: Color = .appForeground
 
@@ -376,10 +387,10 @@ private struct TripRefRow: View {
                 .frame(width: 36, height: 36)
                 .background(Color.white.opacity(0.1), in: .circle)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(trip.title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(2)
-                Text(dates)
+                Text(trip.dateRangeText)
                     .font(.caption)
                     .foregroundStyle(Color.appForeground.opacity(0.5))
             }
@@ -389,100 +400,74 @@ private struct TripRefRow: View {
     }
 }
 
-/// A trip stopping the deletion, and why.
-private struct BlockingTripRow: View {
-    let trip: AccountAPI.BlockingTrip
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TripRefRow(title: trip.title, dates: trip.dateRangeText, systemImage: "lock.fill", tint: .appError)
-            switch trip.knownReason {
-            case .registeredMembers:
-                registeredMembers
-            case nil:
-                // A reason this version doesn't know: the server's words for it.
-                reasonText(trip.message)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var registeredMembers: some View {
-        let count = trip.registeredMembers.count
-        return VStack(alignment: .leading, spacing: 8) {
-            reasonText(count == 1
-                       ? "Someone with a Wravel account is on this trip and could become its owner:"
-                       : "\(count) people with Wravel accounts are on this trip and could become its owner:")
-            ForEach(trip.registeredMembers) { member in
-                MemberLine(member: member)
-            }
-        }
-    }
-
-    private func reasonText(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(Color.appForeground.opacity(0.7))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// A trip that goes with the account, and the guests who lose it.
-private struct DeletedTripRow: View {
-    let trip: AccountAPI.DeletedTrip
+/// A trip with a note under it and the people it's about: why it blocks the deletion
+/// and who could take it, or the guests who lose it.
+private struct TripMembersRow: View {
+    let trip: any DatedTrip
+    let systemImage: String
+    var tint: Color = .appForeground
+    let note: String?
+    var members: [TripMember] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TripRefRow(title: trip.title, dates: trip.dateRangeText, systemImage: "trash")
-            if !trip.guests.isEmpty {
-                Text(trip.guests.count == 1
-                     ? "1 guest without an account will lose this plan:"
-                     : "\(trip.guests.count) guests without an account will lose this plan:")
+            TripRefRow(trip: trip, systemImage: systemImage, tint: tint)
+            if let note {
+                Text(note)
                     .font(.footnote)
                     .foregroundStyle(Color.appForeground.opacity(0.7))
-                ForEach(trip.guests) { guest in
-                    MemberLine(member: guest)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(members) { member in
+                HStack {
+                    MemberIdentity(member: member, currentUserId: nil)
+                    Spacer(minLength: 8)
+                    if member.role == .organizer {
+                        Text("Organizer")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.1), in: .capsule)
+                    }
                 }
+                .padding(.leading, 48)
+                .accessibilityElement(children: .combine)
             }
         }
         .padding(.vertical, 4)
     }
 }
 
-/// A trip member's name (if they have one), email and role, indented under a trip.
-private struct MemberLine: View {
-    let member: TripMember
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if let user = member.user {
-                AvatarView(user: user, size: 24)
-            } else {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 20))
-                    .frame(width: 24, height: 24)
-                    .foregroundStyle(Color.appForeground.opacity(0.6))
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(member.name ?? member.email)
-                    .font(.footnote.weight(.semibold))
-                if member.name != nil {
-                    Text(member.email)
-                        .font(.caption2)
-                        .foregroundStyle(Color.appForeground.opacity(0.5))
-                }
-            }
-            Spacer(minLength: 8)
-            if member.role == .organizer {
-                Text("Organizer")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.1), in: .capsule)
-            }
+private extension TripMembersRow {
+    /// A trip stopping the deletion, and why.
+    init(blocking trip: AccountAPI.BlockingTrip) {
+        self.trip = trip
+        systemImage = "lock.fill"
+        tint = .appError
+        switch trip.knownReason {
+        case .registeredMembers:
+            let count = trip.registeredMembers.count
+            note = count == 1
+                ? "Someone with a Wravel account is on this trip and could become its owner:"
+                : "\(count) people with Wravel accounts are on this trip and could become its owner:"
+            members = trip.registeredMembers
+        case nil:
+            // A reason this version doesn't know: the server's words for it.
+            note = trip.message
         }
-        .padding(.leading, 48)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// A trip that goes with the account, and the guests who lose it.
+    init(deleted trip: AccountAPI.DeletedTrip) {
+        self.trip = trip
+        systemImage = "trash"
+        let count = trip.guests.count
+        note = switch count {
+        case 0: nil
+        case 1: "1 guest without an account will lose this plan:"
+        default: "\(count) guests without an account will lose this plan:"
+        }
+        members = trip.guests
     }
 }
 
@@ -491,33 +476,6 @@ private extension View {
     func accountRow() -> some View {
         listRowBackground(Color.white.opacity(0.06))
             .listRowSeparatorTint(Color.appForeground.opacity(0.12))
-    }
-
-    /// The account pages' backdrop and bar, matching the credits page. `dimmed` fades
-    /// the title and hides the back button while a popup covers the page.
-    func accountPageStyle(title: String, dimmed: Bool = false) -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity)
-            .scrollContentBackground(.hidden)
-            .containerBackground(LinearGradient.tripsBackground, for: .navigation)
-            .offlinePillAtBottom()
-            .foregroundStyle(Color.appForeground)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                // Drawn here rather than by the system, so it can dim with the page under
-                // a popup (the bar sits above the popup's backdrop).
-                ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .opacity(dimmed ? 0.2 : 1)
-                        .accessibilityAddTraits(.isHeader)
-                }
-            }
-            // Hiding the whole bar would shift the page up under the popup.
-            .navigationBarBackButtonHidden(dimmed)
     }
 }
 
@@ -559,7 +517,7 @@ private extension AccountAPI.DeletionEligibility {
 #Preview("Blocked") {
     NavigationStack {
         DeleteAccountContent(eligibility: .sample(blocking: true))
-            .accountPageStyle(title: "Delete Account")
+            .drawerPageStyle(title: "Delete Account")
     }
 }
 
@@ -573,6 +531,6 @@ private extension AccountAPI.DeletionEligibility {
 #Preview("Can delete") {
     NavigationStack {
         DeleteAccountContent(eligibility: .sample(blocking: false))
-            .accountPageStyle(title: "Delete Account")
+            .drawerPageStyle(title: "Delete Account")
     }
 }

@@ -25,18 +25,16 @@ enum AccountAPI {
     }
 
     /// `DeletionTripRef`: a trip named in the eligibility check.
-    struct TripRef: Codable, Equatable, Identifiable {
+    struct TripRef: Codable, Equatable, Identifiable, DatedTrip {
         let id: String
         let title: String
         /// "yyyy-MM-dd", as on `Trip`.
         let startDate: String
         let endDate: String
-
-        var dateRangeText: String { Trip.dateRangeText(startDate: startDate, endDate: endDate) }
     }
 
     /// `BlockingTrip`: an owned trip that stops the account from being deleted, and why.
-    struct BlockingTrip: Codable, Equatable, Identifiable {
+    struct BlockingTrip: Codable, Equatable, Identifiable, DatedTrip {
         let id: String
         let title: String
         let startDate: String
@@ -50,8 +48,6 @@ enum AccountAPI {
         /// be handed to. Organizers first, then by how long they've been on it.
         let registeredMembers: [TripMember]
 
-        var dateRangeText: String { Trip.dateRangeText(startDate: startDate, endDate: endDate) }
-
         /// The reasons this app knows how to show; anything else falls back to `message`.
         enum Reason: String {
             /// Someone else with a Wravel account is on the trip.
@@ -62,15 +58,13 @@ enum AccountAPI {
     }
 
     /// `DeletedTrip`: an owned trip that goes with the account.
-    struct DeletedTrip: Codable, Equatable, Identifiable {
+    struct DeletedTrip: Codable, Equatable, Identifiable, DatedTrip {
         let id: String
         let title: String
         let startDate: String
         let endDate: String
         /// Others on it without an account, who lose the plan with it.
         let guests: [TripMember]
-
-        var dateRangeText: String { Trip.dateRangeText(startDate: startDate, endDate: endDate) }
     }
 
     static let deletionEligibility = Endpoint(path: "/users/me/deletion-eligibility")
