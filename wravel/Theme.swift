@@ -112,6 +112,40 @@ extension View {
             .background(Color.white.opacity(0.9), in: .rect(cornerRadius: cornerRadius))
     }
 
+    /// The backdrop and bar of a list page pushed from the drawer (Credits, Account).
+    /// `dimmed` fades the title and hides the back button while a popup covers the page.
+    func drawerPageStyle(title: String, dimmed: Bool = false) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollContentBackground(.hidden)
+            .containerBackground(LinearGradient.tripsBackground, for: .navigation)
+            .offlinePillAtBottom()
+            .foregroundStyle(Color.appForeground)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                // Drawn here rather than by the system, so it can dim with the page under
+                // a popup (the bar sits above the popup's backdrop).
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .opacity(dimmed ? 0.2 : 1)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+            // Hiding the whole bar would shift the page up under the popup.
+            .navigationBarBackButtonHidden(dimmed)
+    }
+
+    /// The header over a section of a drawer page's list.
+    func drawerSectionHeader() -> some View {
+        font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.appForeground.opacity(0.7))
+            .textCase(nil)
+    }
+
     /// The dark, bordered look of small messages floating over a screen, like the
     /// itinerary's toasts and the offline pill.
     func floatingPillBackground(in shape: some InsettableShape) -> some View {

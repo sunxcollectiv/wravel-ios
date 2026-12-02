@@ -16,7 +16,8 @@ struct HomeView: View {
     @State private var credits = CreditStore()
     @State private var pricing = PricingStore()
     @State private var showingNotifications = false
-    @State private var showingCredits = false
+    /// The page opened from the drawer, if any.
+    @State private var drawerPage: DrawerPage?
     @State private var showingAddTrip = false
     /// The trip whose itinerary is pushed, by id so the screen reads the latest copy.
     @State private var openedTripId: String?
@@ -35,12 +36,12 @@ struct HomeView: View {
     ]
 
     var body: some View {
-        LeadingDrawer(isOpen: $isDrawerOpen, edgeSwipeEnabled: openedTripId == nil && !showingNotifications && !showingCredits) {
+        LeadingDrawer(isOpen: $isDrawerOpen, edgeSwipeEnabled: openedTripId == nil && !showingNotifications && drawerPage == nil) {
             tripsStack
         } drawer: {
-            ProfileDrawer(onSignOut: { isDrawerOpen = false }, onOpenCredits: {
+            ProfileDrawer(onSignOut: { isDrawerOpen = false }, onOpenPage: { page in
                 withAnimation(.snappy(duration: 0.3)) { isDrawerOpen = false }
-                showingCredits = true
+                drawerPage = page
             })
         }
         // For the drawer's balance, the credits page, and buying credits from a trip form.
@@ -127,8 +128,11 @@ struct HomeView: View {
                 .navigationDestination(isPresented: $showingNotifications) {
                     NotificationsView(store: notifications, trip: trip(id:))
                 }
-                .navigationDestination(isPresented: $showingCredits) {
-                    CreditsView()
+                .navigationDestination(item: $drawerPage) { page in
+                    switch page {
+                    case .credits: CreditsView()
+                    case .account: AccountView()
+                    }
                 }
                 .task { await store.load() }
                 .onChange(of: connectivity.isConnected) { _, isConnected in
@@ -179,7 +183,7 @@ struct HomeView: View {
         guard let trip = found else { return }
         isDrawerOpen = false
         showingNotifications = false
-        showingCredits = false
+        drawerPage = nil
         openedTripId = trip.id
     }
 

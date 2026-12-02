@@ -5,16 +5,16 @@
 
 import SwiftUI
 
-/// The account drawer on the trips screen: who's signed in, their credits, and
-/// signing out.
+/// The account drawer on the trips screen: who's signed in, their credits, their
+/// account, and signing out.
 struct ProfileDrawer: View {
     @Environment(AuthStore.self) private var auth
     @Environment(CreditStore.self) private var credits
 
     /// Called before signing out, so the drawer can close first.
     var onSignOut: () -> Void = {}
-    /// Opens the credits page; the drawer closes as it does.
-    var onOpenCredits: () -> Void = {}
+    /// Opens one of the drawer's pages; the drawer closes as it does.
+    var onOpenPage: (DrawerPage) -> Void = { _ in }
 
     @State private var confirmingSignOut = false
 
@@ -31,31 +31,23 @@ struct ProfileDrawer: View {
                     .padding(.bottom, 32)
             }
 
-            Button(action: onOpenCredits) {
-                HStack {
-                    Label("Credits", systemImage: "creditcard")
-                        .font(.body.weight(.semibold))
-                    Spacer()
-                    if let balance = credits.balanceCents {
-                        Text(formatCredits(cents: balance))
-                            .font(.subheadline)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.appForeground.opacity(0.7))
-                    }
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.appForeground.opacity(0.5))
+            DrawerPageRow(title: "Credits", systemImage: "creditcard", action: { onOpenPage(.credits) }) {
+                if let balance = credits.balanceCents {
+                    Text(formatCredits(cents: balance))
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.appForeground.opacity(0.7))
                 }
-                .contentShape(.rect)
             }
-            .foregroundStyle(Color.appForeground)
             .padding(.bottom, 24)
+
+            DrawerPageRow(title: "Account", systemImage: "person.crop.circle", action: { onOpenPage(.account) })
+                .padding(.bottom, 24)
 
             Button {
                 confirmingSignOut = true
             } label: {
-                Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
-                    .font(.body.weight(.semibold))
+                DrawerLabel(title: "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
             }
             .foregroundStyle(Color.appForeground)
             // Asked whatever the connection: signing out clears the trips saved for
@@ -73,6 +65,59 @@ struct ProfileDrawer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(Color.appForeground)
         .background(Color.drawerBackground.ignoresSafeArea())
+    }
+}
+
+/// A page the drawer opens, pushed over the trips screen.
+enum DrawerPage: Hashable {
+    case credits
+    case account
+}
+
+/// A drawer row's title and icon, the icons in one column so the titles line up
+/// whatever each symbol's width.
+private struct DrawerLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: systemImage)
+                .frame(width: 28)
+        }
+        .font(.body.weight(.semibold))
+    }
+}
+
+/// A drawer row that opens a page: its label, anything to show beside it (e.g. the
+/// balance), and a chevron.
+private struct DrawerPageRow<Trailing: View>: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                DrawerLabel(title: title, systemImage: systemImage)
+                Spacer()
+                trailing()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.appForeground.opacity(0.5))
+            }
+            .contentShape(.rect)
+        }
+        .foregroundStyle(Color.appForeground)
+    }
+}
+
+private extension DrawerPageRow where Trailing == EmptyView {
+    init(title: String, systemImage: String, action: @escaping () -> Void) {
+        self.init(title: title, systemImage: systemImage, action: action) { EmptyView() }
     }
 }
 

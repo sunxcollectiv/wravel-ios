@@ -85,6 +85,14 @@ final class AuthStore {
         clear()
     }
 
+    /// Deletes the account after the server checks `password`, then signs out here.
+    /// The server ends every session and drops the push devices with the account, so
+    /// there's nothing to tell it on the way out.
+    func deleteAccount(password: String) async throws {
+        try await api.send(AccountAPI.delete(password: password))
+        clear()
+    }
+
     /// Re-fetches the user so profile changes show up, and signs out if the token is no longer valid.
     func refreshUser() async {
         guard isSignedIn else { return }

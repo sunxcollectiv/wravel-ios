@@ -51,6 +51,10 @@ struct Endpoint {
     /// Keep the last successful response on disk, so it can still be shown offline
     /// (read back with `APIClient.cached(_:as:)`). For GETs only.
     var cachesResponse = false
+    /// The request carries the user's password for the server to check, so a 401 means
+    /// that password was wrong, not that the session expired: it's thrown as `.server`
+    /// with the server's message rather than `.unauthorized`.
+    var checksPassword = false
 
     /// What a cached response is saved under.
     var cacheKey: String {
@@ -236,7 +240,7 @@ final class APIClient {
                 cache.store(data, for: endpoint.cacheKey)
             }
             return data
-        case 401 where endpoint.requiresAuth:
+        case 401 where endpoint.requiresAuth && !endpoint.checksPassword:
             // An authenticated request was rejected: the token is missing or expired.
             throw APIError.unauthorized
         default:
@@ -287,12 +291,15 @@ final class APIClient {
     /// Pulls a human-readable message out of an error body.
     ///
     /// FastAPI returns `{"detail": "..."}` for simple errors and
-    /// `{"detail": [{"msg": "...", ...}]}` for validation errors; we also accept
+    /// `{"detail": [{"msg": "...", ...}]}` for validation errors, and some send
+    /// `{"detail": {"message": "...", ...}}`; we also accept
     /// `{"error": "..."}` / `{"message": "..."}` as a fallback.
     private func errorMessage(from data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
 
         if let detail = json["detail"] as? String { return detail }
+        // An error carrying more than a message, e.g. a 409 with what's in the way.
+        if let detail = json["detail"] as? [String: Any], let message = detail["message"] as? String { return message }
         if let items = json["detail"] as? [[String: Any]] {
             let messages = items.compactMap { $0["msg"] as? String }
             if !messages.isEmpty { return messages.joined(separator: "\n") }

@@ -60,33 +60,11 @@ struct CreditsView: View {
                 }
             } header: {
                 Text("Activity")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.appForeground.opacity(0.7))
+                    .drawerSectionHeader()
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .containerBackground(LinearGradient.tripsBackground, for: .navigation)
-        .offlinePillAtBottom()
-        .foregroundStyle(Color.appForeground)
-        .navigationTitle("Credits")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .toolbar {
-            // Drawn here rather than by the system, so it can dim with the page under
-            // the popup (the bar sits above the popup's backdrop).
-            ToolbarItem(placement: .principal) {
-                Text("Credits")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .opacity(showingPurchase ? 0.2 : 1)
-                    .accessibilityAddTraits(.isHeader)
-            }
-        }
-        // Hiding the whole bar would shift the page up under the popup.
-        .navigationBarBackButtonHidden(showingPurchase)
+        .drawerPageStyle(title: "Credits", dimmed: showingPurchase)
         .overlay { purchasePopup }
         .task { await credits.load() }
         .refreshable { await credits.load() }
