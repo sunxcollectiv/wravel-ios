@@ -10,7 +10,7 @@ import Foundation
 ///     POST /auth/login         { email, password }                    -> TokenRead
 ///                                                                       (403 if the email isn't verified yet; a new code is sent)
 ///     POST /auth/register      { email, password, display_name, ... } -> VerificationSent (202, a code is emailed)
-///     POST /auth/verify-email  { email, code }                        -> TokenRead
+///     POST /auth/verify-email  { email, code, password }              -> TokenRead
 ///     POST /auth/resend-code   { email }                              -> 204 (no body)
 ///     POST /auth/logout                                               -> 204 (no body)
 ///     GET  /users/me                                                  -> UserRead
@@ -29,10 +29,13 @@ enum AuthAPI {
         let avatarUrl: String?
     }
 
-    /// `EmailVerificationRequest` — body for `POST /auth/verify-email`.
+    /// `EmailVerificationRequest` — body for `POST /auth/verify-email`. The password
+    /// is the one registered with: registering an unverified email again replaces it,
+    /// so the code alone can't hand the account to whoever registered last.
     struct VerifyEmailRequest: Encodable {
         let email: String
         let code: String
+        let password: String
     }
 
     /// `ResendCodeRequest` — body for `POST /auth/resend-code`.
@@ -66,8 +69,13 @@ enum AuthAPI {
         )
     }
 
-    static func verifyEmail(email: String, code: String) -> Endpoint {
-        Endpoint(path: "/auth/verify-email", method: .post, body: VerifyEmailRequest(email: email, code: code), requiresAuth: false)
+    static func verifyEmail(email: String, code: String, password: String) -> Endpoint {
+        Endpoint(
+            path: "/auth/verify-email",
+            method: .post,
+            body: VerifyEmailRequest(email: email, code: code, password: password),
+            requiresAuth: false
+        )
     }
 
     static func resendCode(email: String) -> Endpoint {

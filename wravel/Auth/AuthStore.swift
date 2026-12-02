@@ -88,11 +88,14 @@ final class AuthStore {
         return sent.email
     }
 
-    /// Confirms `email` with the code it was sent, which signs in.
-    func verifyEmail(_ email: String, code: String) async throws {
+    /// Confirms `email` with the code it was sent and the password it was registered
+    /// (or just signed in) with, which signs in.
+    func verifyEmail(_ email: String, code: String, password: String) async throws {
         let code = code.filter(\.isNumber)
         guard !code.isEmpty else { throw AuthError.missingCode }
-        let session = try await api.send(AuthAPI.verifyEmail(email: email, code: code), as: AuthAPI.Session.self)
+        let session = try await api.send(
+            AuthAPI.verifyEmail(email: email, code: code, password: password), as: AuthAPI.Session.self
+        )
         save(session)
     }
 

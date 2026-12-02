@@ -247,7 +247,8 @@ struct SignInView: View {
         Task {
             defer { isWorking = false }
             do {
-                try await auth.verifyEmail(verifyingEmail, code: code)
+                // The password from the form, which stays filled in behind this step.
+                try await auth.verifyEmail(verifyingEmail, code: code, password: password)
             } catch {
                 errorMessage = error.localizedDescription
                 code = ""
