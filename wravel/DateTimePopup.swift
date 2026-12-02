@@ -352,6 +352,8 @@ struct DateTimePopup: View {
     /// (or refreshing its controls when already there).
     private func setEnd(minutesAfterStart minutes: Int) {
         guard let start else { return }
+        // Now, while the side the zone field was typed for is still the active one.
+        if isZoneFieldFocused { settleZoneQuery() }
         isZoneFieldFocused = false
         let newEnd = start.addingTimeInterval(TimeInterval(minutes * 60))
         withAnimation(.snappy(duration: 0.25)) { end = newEnd }
