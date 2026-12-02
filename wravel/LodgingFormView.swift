@@ -123,6 +123,7 @@ struct LodgingFormView: View {
 
     /// Opens the popup on `room`, or on a blank new one to add.
     private func openRoomDetails(_ room: LodgingRoom?) {
+        Keyboard.dismiss()
         openedRoom = room ?? .new()
         withAnimation(.snappy(duration: 0.25)) { showingRoomDetails = true }
     }
@@ -172,6 +173,7 @@ struct LodgingFormView: View {
             ForEach(LodgingType.allCases) { type in
                 let isPicked = draft.propertyType == type
                 Button {
+                    Keyboard.dismiss()
                     withAnimation(.snappy(duration: 0.15)) {
                         draft.propertyType = isPicked ? nil : type
                     }

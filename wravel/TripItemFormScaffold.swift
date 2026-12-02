@@ -42,14 +42,33 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
     /// Which change to a booked stay is waiting on the user to confirm it's been made
     /// with the property too, if any.
     @State private var confirmingBooking: BookingChangePopup.Change?
-    /// The sheet's bottom safe area (the home indicator's strip), measured so the
-    /// bottom bar can sit partway into it.
-    @State private var homeIndicatorInset: CGFloat = 0
+    /// What's under the bottom bar, so it can place itself.
+    @State private var bottomInset = FormBottomInset()
+    @FocusState private var isTitleFocused: Bool
+    @FocusState private var isNotesFocused: Bool
+    /// Where the form is scrolled to, for a place search to move.
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+
+    /// The place search that has asked for room for its list, by its top edge in the
+    /// form's content, until the list goes.
+    @State private var searchFieldY: CGFloat?
+    /// Which place search that is.
+    @State private var searchFieldID: UUID?
+
+    /// What scrolling a place search up waits on: one with a list, and the keyboard.
+    /// By field too, since two can be side by side at the same height.
+    private struct SearchScroll: Equatable {
+        let id: UUID?
+        let y: CGFloat?
+        let isKeyboardUp: Bool
+    }
 
     private enum TimeField { case start, end }
 
     /// Scroll target for the error banner, so a failed save brings it into view.
     private static var errorAnchor: String { "error" }
+    /// Scroll target for the notes, so typing in them keeps them above the keyboard.
+    private static var notesAnchor: String { "notes" }
 
     init(draft: TripItemDraft, timeLabels: TripItemTimeLabels, onSaved: @escaping (TripItem) -> Void, onDeleted: @escaping () -> Void, @ViewBuilder places: @escaping () -> Places, @ViewBuilder afterTimes: @escaping () -> AfterTimes) {
         self.draft = draft
@@ -85,6 +104,7 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
                                 }
                             }
                             .pickerStyle(.segmented)
+                            .onChange(of: draft.visibility) { Keyboard.dismiss() }
                             Text(draft.visibility.explanation)
                                 .font(.caption)
                                 .foregroundStyle(Color.appForeground.opacity(0.7))
@@ -93,7 +113,10 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
                         if draft.hasTitleField {
                             TextField("Title", text: $draft.title, prompt: appFieldPrompt("Title"))
                                 .textInputAutocapitalization(.never)
+                                .submitLabel(.done)
+                                .focused($isTitleFocused)
                                 .appField()
+                                .edgesStartTyping { isTitleFocused = true }
                         }
 
                         places()
@@ -128,10 +151,32 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
 
                         TextField("Notes (optional)", text: $draft.notes, prompt: appFieldPrompt("Notes (optional)"), axis: .vertical)
                             .lineLimit(3...6)
+                            .focused($isNotesFocused)
                             .appField()
+                            .edgesStartTyping { isNotesFocused = true }
+                            .id(Self.notesAnchor)
                     }
                     .padding(24)
+                    .tapOutsideDismissesKeyboard()
+                    .coordinateSpace(.formContent)
                 }
+                .scrollPosition($scrollPosition)
+                .scrollDismissesKeyboard(.interactively)
+                .environment(\.makeRoomInForm) { id, y in
+                    // Another field may have asked since the one whose list is gone.
+                    guard y != nil || id == searchFieldID else { return }
+                    searchFieldID = id
+                    searchFieldY = y
+                }
+                .task(id: SearchScroll(id: searchFieldID, y: searchFieldY, isKeyboardUp: bottomInset.isKeyboardUp)) {
+                    guard let searchFieldY, bottomInset.isKeyboardUp else { return }
+                    // Once the keyboard has settled, since the system's own scrolling
+                    // can undo it before then.
+                    try? await Task.sleep(for: Keyboard.settlingTime)
+                    guard !Task.isCancelled else { return }
+                    withAnimation { scrollPosition.scrollTo(y: max(0, searchFieldY - 16)) }
+                }
+                .keepsInView(Self.notesAnchor, while: isNotesFocused, typing: draft.notes, bottomInset: bottomInset, proxy: proxy)
                 .onChange(of: draft.errorScrollTrigger) {
                     withAnimation { proxy.scrollTo(Self.errorAnchor, anchor: .center) }
                 }
@@ -153,7 +198,7 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
             }
             .task { await draft.prefillPlaceNames() }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { homeIndicatorInset = $0 }
+        .measuresBottomInset($bottomInset)
         .overlay { memberPickerPopup }
         .overlay { timePickerPopup }
         .overlay { bookingChangePopup }
@@ -167,6 +212,7 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
     /// A one-line row summarizing who the item is for; tapping it opens the picker.
     private var membersRow: some View {
         Button {
+            Keyboard.dismiss()
             withAnimation(.snappy(duration: 0.25)) { showingMemberPicker = true }
         } label: {
             HStack {
@@ -202,6 +248,7 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
     // MARK: - Times
 
     private func openTimePicker(_ field: TimeField) {
+        Keyboard.dismiss()
         withAnimation(.snappy(duration: 0.25)) { editingTimeField = field }
     }
 
@@ -245,6 +292,7 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
             canSave: draft.hasName,
             isSaving: draft.isSaving,
             onSave: save,
+            onDoneTyping: isNotesFocused ? { isNotesFocused = false } : nil,
             delete: draft.isEditing
                 ? FormBottomBar.Delete(
                     title: "Delete \(draft.kind.label)",
@@ -256,7 +304,7 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
                 )
                 : nil,
             isDeleting: draft.isDeleting,
-            homeIndicatorInset: homeIndicatorInset,
+            bottomInset: bottomInset,
             background: .sheetBackground
         )
     }
@@ -264,6 +312,7 @@ struct TripItemFormScaffold<Places: View, AfterTimes: View>: View {
     /// Saves, after the user confirms the property has the change too when a booked
     /// stay's dates or number of rooms change.
     private func save() {
+        Keyboard.dismiss()
         if let change = BookingChangePopup.Change.edit(changingDates: draft.changesBookedDates, rooms: draft.changesBookedRoomCount) {
             confirmBooking(change)
         } else {
@@ -339,6 +388,8 @@ struct TripItemPlaceField: View {
     /// What a Google search is for; see `PlaceSearchField.searchContext`.
     var searchContext: PlaceSearchContext? = nil
 
+    @State private var isListShowing = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let label {
@@ -353,9 +404,12 @@ struct TripItemPlaceField: View {
                 typedEntry: typedEntry,
                 floatingResults: floatingResults,
                 source: source,
-                searchContext: searchContext
+                searchContext: searchContext,
+                onListShowing: { isListShowing = $0 }
             )
         }
+        // So a floating list covers what's under a neighboring field too.
+        .zIndex(isListShowing ? 1 : 0)
     }
 }
 

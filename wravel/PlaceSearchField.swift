@@ -36,6 +36,8 @@ struct PlaceSearchField: View {
     var source: Source = .google
     /// The trip and day a Google search is for, so nearby places rank first.
     var searchContext: PlaceSearchContext? = nil
+    /// Told when the suggestions come up and go.
+    var onListShowing: ((Bool) -> Void)? = nil
 
     /// Where the field looks for places.
     enum Source {
@@ -77,6 +79,11 @@ struct PlaceSearchField: View {
     /// to `text` (e.g. prefilling an edit form) doesn't trigger a search or clear the
     /// current selection — only typing in the focused field searches.
     @FocusState private var isFocused: Bool
+    /// The field's top edge in the form's content, to scroll it to.
+    @State private var formY: CGFloat = 0
+    /// Tells this field's list from the form's others when asking for room.
+    @State private var roomID = UUID()
+    @Environment(\.makeRoomInForm) private var makeRoomInForm
 
     private let places = GooglePlacesClient.shared
     private let api = APIClient.shared
@@ -87,6 +94,7 @@ struct PlaceSearchField: View {
                 TextField(placeholder, text: $text, prompt: appFieldPrompt(placeholder))
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
+                    .submitLabel(.done)
                     .focused($isFocused)
                 LocationPin()
                     .fill(Color.black.opacity(0.4), style: FillStyle(eoFill: true))
@@ -101,6 +109,14 @@ struct PlaceSearchField: View {
             // A different source makes the open suggestions stale.
             .onChange(of: source) { clearSuggestions() }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .formContent).minY } action: { formY = $0 }
+            // Up top, so the suggestions get the room left above the keyboard.
+            .onChange(of: isFocused && showsResults) { _, isListShowing in
+                makeRoomInForm?(roomID, isListShowing ? formY : nil)
+                onListShowing?(isListShowing)
+            }
+            // E.g. its transit leg is deleted with the list up.
+            .onDisappear { makeRoomInForm?(roomID, nil) }
             // Hung 8pt below the field, so it covers what's below.
             .overlay(alignment: floatingResults?.edge == .trailing ? .topTrailing : .topLeading) {
                 if let floatingResults, isFocused {
@@ -112,7 +128,9 @@ struct PlaceSearchField: View {
                 }
             }
 
-            if floatingResults == nil {
+            // Only while typing, so leaving the field clears the list out of the way;
+            // coming back brings it up again.
+            if floatingResults == nil, isFocused {
                 results
             }
             status
@@ -122,7 +140,7 @@ struct PlaceSearchField: View {
     /// The autocomplete suggestions list shown beneath the field.
     @ViewBuilder
     private var results: some View {
-        if isSearching || !suggestions.isEmpty || showsTypedEntryRow || showsNoMatches {
+        if showsResults {
             VStack(spacing: 0) {
                 if showsTypedEntryRow {
                     typedEntryRow
@@ -181,6 +199,10 @@ struct PlaceSearchField: View {
             .clipShape(.rect(cornerRadius: appFieldCornerRadius))
             .shadow(color: .black.opacity(floatingResults == nil ? 0 : 0.35), radius: 16, y: 6)
         }
+    }
+
+    private var showsResults: Bool {
+        isSearching || !suggestions.isEmpty || showsTypedEntryRow || showsNoMatches
     }
 
     private var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -254,7 +276,15 @@ struct PlaceSearchField: View {
             )
         } else if let errorText {
             statusLabel(errorText, systemImage: "exclamationmark.triangle.fill", tint: .red)
+        } else if hasUnchosenText {
+            statusLabel("No place selected", systemImage: "mappin.slash", tint: Color.appForeground.opacity(0.7))
         }
+    }
+
+    /// Whether something was typed here but the field was left without choosing a row,
+    /// so there's no place behind the text.
+    private var hasUnchosenText: Bool {
+        !isFocused && offeringTypedEntry && !trimmedText.isEmpty
     }
 
     private func statusLabel(_ text: String, systemImage: String, tint: Color) -> some View {
@@ -363,8 +393,9 @@ struct PlaceSearchField: View {
         offeringTypedEntry = false
         suggestions = []
         isSearching = false
-        // A narrow floating field would stay scrolled to the name's end while focused.
-        if floatingResults != nil { isFocused = false }
+        // The search is over, so the keyboard goes too. (A narrow field would also stay
+        // scrolled to the name's end while focused.)
+        isFocused = false
         resolve(suggestion)
     }
 

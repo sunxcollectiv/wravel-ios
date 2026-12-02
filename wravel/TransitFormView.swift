@@ -46,8 +46,12 @@ struct TransitFormView: View {
                         // destination near where it arrives.
                         originSearch: draft.placeSearchContext(at: leg.startsAt),
                         destinationSearch: draft.placeSearchContext(at: leg.endsAt ?? leg.startsAt),
-                        onDelete: { withAnimation(.snappy(duration: 0.25)) { draft.removeLeg(leg) } },
+                        onDelete: {
+                            Keyboard.dismiss()
+                            withAnimation(.snappy(duration: 0.25)) { draft.removeLeg(leg) }
+                        },
                         onEditTime: { field in
+                            Keyboard.dismiss()
                             withAnimation(.snappy(duration: 0.25)) { editingTime = EditingTime(legID: leg.id, field: field) }
                         }
                     )
@@ -66,6 +70,7 @@ struct TransitFormView: View {
 
     private var addLegButton: some View {
         Button {
+            Keyboard.dismiss()
             withAnimation(.snappy(duration: 0.25)) { draft.addLeg() }
         } label: {
             Label("Add transit leg", systemImage: "plus")
@@ -204,6 +209,7 @@ private struct TransitLegSection: View {
             ForEach(TransitMode.pickable) { mode in
                 let isPicked = leg.transitMode == mode
                 Button {
+                    Keyboard.dismiss()
                     withAnimation(.snappy(duration: 0.15)) { leg.transitMode = mode }
                 } label: {
                     Image(systemName: mode.systemImage)
