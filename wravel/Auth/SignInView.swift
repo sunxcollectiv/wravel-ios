@@ -7,11 +7,11 @@ import SwiftUI
 
 struct SignInView: View {
     enum Mode {
-        case signIn, signUp
+        case signIn, signUp, forgotPassword
     }
 
     /// The fields Return steps through; the password is a different field revealed.
-    fileprivate enum Field { case name, email, hiddenPassword, revealedPassword, code }
+    enum Field { case name, email, hiddenPassword, revealedPassword, code }
 
     /// How long the server waits before it will send another code.
     private static let resendInterval: TimeInterval = 60
@@ -39,6 +39,8 @@ struct SignInView: View {
 
                 if let verifyingEmail {
                     verification(for: verifyingEmail)
+                } else if mode == .forgotPassword {
+                    forgotPassword
                 } else {
                     form
                 }
@@ -47,6 +49,7 @@ struct SignInView: View {
             .padding(.top, 60)
             .animation(.steepEase(duration: 0.4), value: errorMessage)
             .animation(.steepEase(duration: 0.4), value: verifyingEmail)
+            .animation(.steepEase(duration: 0.4), value: notice)
             .tapOutsideDismissesKeyboard()
         }
         .scrollDismissesKeyboard(.interactively)
@@ -84,6 +87,12 @@ struct SignInView: View {
             )
             .submitLabel(.go)
             .onSubmit(submit)
+
+            if mode == .signIn {
+                Button("Forgot password?") { switchMode(to: .forgotPassword) }
+                    .font(.footnote)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
 
         errorBanner
@@ -104,12 +113,64 @@ struct SignInView: View {
         .disabled(isWorking)
 
         Button(mode == .signIn ? "Don't have an account? Sign up" : "Already have an account? Sign in") {
-            withAnimation {
-                mode = mode == .signIn ? .signUp : .signIn
-                errorMessage = nil
-            }
+            switchMode(to: mode == .signIn ? .signUp : .signIn)
         }
         .font(.footnote)
+    }
+
+    /// Asking for a password reset link by email.
+    @ViewBuilder
+    private var forgotPassword: some View {
+        Text("Enter your account's email and we'll send you a link to choose a new password.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+
+        TextField("Email", text: $email, prompt: appFieldPrompt("Email"))
+            .textContentType(.emailAddress)
+            .keyboardType(.emailAddress)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focus, equals: .email)
+            .submitLabel(.send)
+            .onSubmit(submit)
+            .fieldStyle()
+            .edgesStartTyping { focus = .email }
+
+        errorBanner
+
+        if let notice {
+            Text(notice)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+
+        Button(action: submit) {
+            Group {
+                if isWorking {
+                    ProgressView()
+                } else {
+                    Text(notice == nil ? "Email Me a Link" : "Send Another Link")
+                        .bold()
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: appFieldCornerRadius))
+        .disabled(isWorking)
+
+        Button("Back to sign in") { switchMode(to: .signIn) }
+            .font(.footnote)
+    }
+
+    private func switchMode(to newMode: Mode) {
+        withAnimation {
+            mode = newMode
+            errorMessage = nil
+            notice = nil
+        }
     }
 
     /// Entering the code that was emailed to `email`, which finishes signing up (or in).
@@ -184,13 +245,7 @@ struct SignInView: View {
     @ViewBuilder
     private var errorBanner: some View {
         if let errorMessage {
-            Text(errorMessage)
-                .font(.footnote)
-                .foregroundStyle(Color.appError)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(Color.appError.opacity(0.15), in: .rect(cornerRadius: appFieldCornerRadius))
-                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+            AuthErrorBanner(message: errorMessage)
         }
     }
 
@@ -204,8 +259,17 @@ struct SignInView: View {
                     .tracking(1)
             }
             .padding(.bottom, 16)
-            Text(verifyingEmail != nil ? "Confirm your email" : mode == .signIn ? "Where are we going next?" : "Create your account")
+            Text(headline)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var headline: String {
+        if verifyingEmail != nil { return "Confirm your email" }
+        switch mode {
+        case .signIn: return "Where are we going next?"
+        case .signUp: return "Create your account"
+        case .forgotPassword: return "Reset your password"
         }
     }
 
@@ -214,11 +278,16 @@ struct SignInView: View {
         guard !isWorking else { return }
         focus = nil
         errorMessage = nil
+        notice = nil
         isWorking = true
         Task {
             defer { isWorking = false }
             do {
                 switch mode {
+                case .forgotPassword:
+                    try await auth.requestPasswordReset(email: email)
+                    notice = "If there's a Wravel account for \(email.trimmingCharacters(in: .whitespaces)), "
+                        + "we've emailed it a link. It works for 30 minutes; open it on this phone."
                 case .signIn: try await auth.signIn(email: email, password: password)
                 case .signUp: startVerifying(try await auth.signUp(name: name, email: email, password: password))
                 }
@@ -276,9 +345,24 @@ struct SignInView: View {
     }
 }
 
+/// An error under the sign-in fields.
+struct AuthErrorBanner: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundStyle(Color.appError)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color.appError.opacity(0.15), in: .rect(cornerRadius: appFieldCornerRadius))
+            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+    }
+}
+
 /// The password input: a secure field with an eye on its trailing edge that reveals or
 /// hides the text, keeping the keyboard up across the switch.
-private struct PasswordField: View {
+struct PasswordField: View {
     @Binding var text: String
     @Binding var isRevealed: Bool
     let focus: FocusState<SignInView.Field?>.Binding

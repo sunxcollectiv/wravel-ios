@@ -12,6 +12,8 @@ import Foundation
 ///     POST /auth/register      { email, password, display_name, ... } -> VerificationSent (202, a code is emailed)
 ///     POST /auth/verify-email  { email, code, password }              -> TokenRead
 ///     POST /auth/resend-code   { email }                              -> 204 (no body)
+///     POST /auth/forgot-password  { email }                           -> 204 (emails a reset link if there's an account)
+///     POST /auth/reset-password   { token, password }                 -> TokenRead
 ///     POST /auth/logout                                               -> 204 (no body)
 ///     GET  /users/me                                                  -> UserRead
 enum AuthAPI {
@@ -43,7 +45,19 @@ enum AuthAPI {
         let email: String
     }
 
-    /// `TokenRead` — returned by login and verify-email.
+    /// `ForgotPasswordRequest` — body for `POST /auth/forgot-password`.
+    struct ForgotPasswordRequest: Encodable {
+        let email: String
+    }
+
+    /// `PasswordResetRequest` — body for `POST /auth/reset-password`. `token` comes
+    /// from the emailed link (see `PasswordResetLink`).
+    struct ResetPasswordRequest: Encodable {
+        let token: String
+        let password: String
+    }
+
+    /// `TokenRead` — returned by login, verify-email and reset-password.
     struct Session: Decodable {
         let token: String
         let expiresAt: Date
@@ -80,6 +94,19 @@ enum AuthAPI {
 
     static func resendCode(email: String) -> Endpoint {
         Endpoint(path: "/auth/resend-code", method: .post, body: ResendCodeRequest(email: email), requiresAuth: false)
+    }
+
+    static func forgotPassword(email: String) -> Endpoint {
+        Endpoint(path: "/auth/forgot-password", method: .post, body: ForgotPasswordRequest(email: email), requiresAuth: false)
+    }
+
+    static func resetPassword(token: String, password: String) -> Endpoint {
+        Endpoint(
+            path: "/auth/reset-password",
+            method: .post,
+            body: ResetPasswordRequest(token: token, password: password),
+            requiresAuth: false
+        )
     }
 
     static let logout = Endpoint(path: "/auth/logout", method: .post)

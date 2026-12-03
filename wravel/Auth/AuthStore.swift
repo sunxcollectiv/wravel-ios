@@ -99,6 +99,31 @@ final class AuthStore {
         save(session)
     }
 
+    /// Has the server email a link for choosing a new password. It answers the same
+    /// whether or not the email has an account, so this can't tell which do.
+    func requestPasswordReset(email: String) async throws {
+        let email = email.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !email.isEmpty else { throw AuthError.missingFields }
+        guard email.contains("@"), email.contains(".") else { throw AuthError.invalidEmail }
+        try await api.send(AuthAPI.forgotPassword(email: email))
+    }
+
+    /// Sets a new password with the token from a reset link, which signs in as that
+    /// account. The server signs out every other device.
+    func resetPassword(token: String, newPassword: String) async throws {
+        guard !newPassword.isEmpty else { throw AuthError.missingFields }
+        guard newPassword.count >= 8 else { throw AuthError.passwordTooShort }
+        let session = try await api.send(
+            AuthAPI.resetPassword(token: token, password: newPassword), as: AuthAPI.Session.self
+        )
+        // The link may be for a different account than the one signed in here; that
+        // account's saved trips mustn't show for this one.
+        if let currentUser, currentUser.id != session.user.id {
+            ResponseCache.shared.removeAll()
+        }
+        save(session)
+    }
+
     /// Asks for a new code. The server sends at most one a minute, and answers the
     /// same whether or not it sent one.
     func resendCode(to email: String) async throws {
