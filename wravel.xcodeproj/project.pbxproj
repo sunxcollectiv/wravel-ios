@@ -64,11 +64,21 @@
 			);
 			target = 9E0153103079000000000001 /* NotificationContent */;
 		};
+		9E0153103079000000000020 /* Exceptions for "wravel" folder in "wravel" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 9E0152D23078A76D000E65AB /* wravel */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		9E0152D53078A76D000E65AB /* wravel */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				9E0153103079000000000020 /* Exceptions for "wravel" folder in "wravel" target */,
+			);
 			path = wravel;
 			sourceTree = "<group>";
 		};
@@ -500,6 +510,7 @@
 				DEVELOPMENT_TEAM = D5AQ745Q3D;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = wravel/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = wravel;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -540,6 +551,7 @@
 				DEVELOPMENT_TEAM = D5AQ745Q3D;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = wravel/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = wravel;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;

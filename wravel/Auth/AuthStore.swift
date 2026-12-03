@@ -20,12 +20,18 @@ enum AuthError: LocalizedError {
     case missingFields
     case invalidEmail
     case passwordTooShort
+    case missingCode
+    /// The password was right but the email isn't confirmed yet. The server has
+    /// emailed a new code to `email`, so the next step is entering it.
+    case emailUnverified(email: String)
 
     var errorDescription: String? {
         switch self {
         case .missingFields: "Please fill in all fields."
         case .invalidEmail: "Please enter a valid email address."
         case .passwordTooShort: "Password must be at least 8 characters."
+        case .missingCode: "Enter the 6-digit code from the email."
+        case .emailUnverified: "Confirm your email to sign in."
         }
     }
 }
@@ -56,18 +62,72 @@ final class AuthStore {
         }
     }
 
+    /// Throws `AuthError.emailUnverified` when the account hasn't confirmed its email
+    /// yet; the server has sent a new code, so go on to `verifyEmail`.
     func signIn(email: String, password: String) async throws {
         let email = try validate(email: email, password: password)
-        let session = try await api.send(AuthAPI.login(email: email, password: password), as: AuthAPI.Session.self)
-        save(session)
+        do {
+            let session = try await api.send(AuthAPI.login(email: email, password: password), as: AuthAPI.Session.self)
+            save(session)
+        } catch APIError.server(status: 403, _) {
+            // Login's only 403: right password, email not verified yet.
+            throw AuthError.emailUnverified(email: email)
+        }
     }
 
-    func signUp(name: String, email: String, password: String) async throws {
+    /// Creates the account and has the server email a code to confirm the address.
+    /// Doesn't sign in: that's `verifyEmail` with the code. Returns the email the
+    /// code went to.
+    func signUp(name: String, email: String, password: String) async throws -> String {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { throw AuthError.missingFields }
         let email = try validate(email: email, password: password)
-        let session = try await api.send(AuthAPI.register(email: email, password: password, displayName: name), as: AuthAPI.Session.self)
+        let sent = try await api.send(
+            AuthAPI.register(email: email, password: password, displayName: name), as: AuthAPI.VerificationSent.self
+        )
+        return sent.email
+    }
+
+    /// Confirms `email` with the code it was sent and the password it was registered
+    /// (or just signed in) with, which signs in.
+    func verifyEmail(_ email: String, code: String, password: String) async throws {
+        let code = code.filter(\.isNumber)
+        guard !code.isEmpty else { throw AuthError.missingCode }
+        let session = try await api.send(
+            AuthAPI.verifyEmail(email: email, code: code, password: password), as: AuthAPI.Session.self
+        )
         save(session)
+    }
+
+    /// Has the server email a link for choosing a new password. It answers the same
+    /// whether or not the email has an account, so this can't tell which do.
+    func requestPasswordReset(email: String) async throws {
+        let email = email.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !email.isEmpty else { throw AuthError.missingFields }
+        guard email.contains("@"), email.contains(".") else { throw AuthError.invalidEmail }
+        try await api.send(AuthAPI.forgotPassword(email: email))
+    }
+
+    /// Sets a new password with the token from a reset link, which signs in as that
+    /// account. The server signs out every other device.
+    func resetPassword(token: String, newPassword: String) async throws {
+        guard !newPassword.isEmpty else { throw AuthError.missingFields }
+        guard newPassword.count >= 8 else { throw AuthError.passwordTooShort }
+        let session = try await api.send(
+            AuthAPI.resetPassword(token: token, password: newPassword), as: AuthAPI.Session.self
+        )
+        // The link may be for a different account than the one signed in here; that
+        // account's saved trips mustn't show for this one.
+        if let currentUser, currentUser.id != session.user.id {
+            ResponseCache.shared.removeAll()
+        }
+        save(session)
+    }
+
+    /// Asks for a new code. The server sends at most one a minute, and answers the
+    /// same whether or not it sent one.
+    func resendCode(to email: String) async throws {
+        try await api.send(AuthAPI.resendCode(email: email))
     }
 
     func signOut() {

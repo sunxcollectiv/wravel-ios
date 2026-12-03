@@ -7,8 +7,13 @@ import Foundation
 
 /// Request and response shapes for the backend's auth endpoints.
 ///
-///     POST /auth/login     { email, password }                        -> TokenRead
-///     POST /auth/register  { email, password, display_name, ... }     -> TokenRead (201)
+///     POST /auth/login         { email, password }                    -> TokenRead
+///                                                                       (403 if the email isn't verified yet; a new code is sent)
+///     POST /auth/register      { email, password, display_name, ... } -> VerificationSent (202, a code is emailed)
+///     POST /auth/verify-email  { email, code, password }              -> TokenRead
+///     POST /auth/resend-code   { email }                              -> 204 (no body)
+///     POST /auth/forgot-password  { email }                           -> 204 (emails a reset link if there's an account)
+///     POST /auth/reset-password   { token, password }                 -> TokenRead
 ///     POST /auth/logout                                               -> 204 (no body)
 ///     GET  /users/me                                                  -> UserRead
 enum AuthAPI {
@@ -26,11 +31,43 @@ enum AuthAPI {
         let avatarUrl: String?
     }
 
-    /// `TokenRead` — returned by login and register.
+    /// `EmailVerificationRequest` — body for `POST /auth/verify-email`. The password
+    /// is the one registered with: registering an unverified email again replaces it,
+    /// so the code alone can't hand the account to whoever registered last.
+    struct VerifyEmailRequest: Encodable {
+        let email: String
+        let code: String
+        let password: String
+    }
+
+    /// `ResendCodeRequest` — body for `POST /auth/resend-code`.
+    struct ResendCodeRequest: Encodable {
+        let email: String
+    }
+
+    /// `ForgotPasswordRequest` — body for `POST /auth/forgot-password`.
+    struct ForgotPasswordRequest: Encodable {
+        let email: String
+    }
+
+    /// `PasswordResetRequest` — body for `POST /auth/reset-password`. `token` comes
+    /// from the emailed link (see `PasswordResetLink`).
+    struct ResetPasswordRequest: Encodable {
+        let token: String
+        let password: String
+    }
+
+    /// `TokenRead` — returned by login, verify-email and reset-password.
     struct Session: Decodable {
         let token: String
         let expiresAt: Date
         let user: User
+    }
+
+    /// `VerificationSent` — returned by register: a code is on its way to `email`.
+    struct VerificationSent: Decodable {
+        let email: String
+        let expiresAt: Date
     }
 
     static func login(email: String, password: String) -> Endpoint {
@@ -42,6 +79,32 @@ enum AuthAPI {
             path: "/auth/register",
             method: .post,
             body: RegisterRequest(email: email, password: password, displayName: displayName, avatarUrl: avatarUrl),
+            requiresAuth: false
+        )
+    }
+
+    static func verifyEmail(email: String, code: String, password: String) -> Endpoint {
+        Endpoint(
+            path: "/auth/verify-email",
+            method: .post,
+            body: VerifyEmailRequest(email: email, code: code, password: password),
+            requiresAuth: false
+        )
+    }
+
+    static func resendCode(email: String) -> Endpoint {
+        Endpoint(path: "/auth/resend-code", method: .post, body: ResendCodeRequest(email: email), requiresAuth: false)
+    }
+
+    static func forgotPassword(email: String) -> Endpoint {
+        Endpoint(path: "/auth/forgot-password", method: .post, body: ForgotPasswordRequest(email: email), requiresAuth: false)
+    }
+
+    static func resetPassword(token: String, password: String) -> Endpoint {
+        Endpoint(
+            path: "/auth/reset-password",
+            method: .post,
+            body: ResetPasswordRequest(token: token, password: password),
             requiresAuth: false
         )
     }
