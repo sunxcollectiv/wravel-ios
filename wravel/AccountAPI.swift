@@ -5,8 +5,32 @@
 
 import Foundation
 
-/// The signed-in user's account: whether it can be deleted, and what deleting it does.
+/// The signed-in user's account: its profile, whether it can be deleted, and what
+/// deleting it does.
 enum AccountAPI {
+    /// `UserUpdate`: body for `PATCH /users/me`. Every field is sent, so the account ends
+    /// up exactly as edited; "" clears a part of the legal name.
+    struct ProfileUpdate: Encodable {
+        let displayName: String
+        let firstName: String
+        let middleName: String
+        let lastName: String
+    }
+
+    /// Saves the display name and legal name; returns the account as it is now.
+    static func updateProfile(displayName: String, legalName: LegalName) -> Endpoint {
+        Endpoint(
+            path: "/users/me",
+            method: .patch,
+            body: ProfileUpdate(
+                displayName: displayName,
+                firstName: legalName.first ?? "",
+                middleName: legalName.middle ?? "",
+                lastName: legalName.last ?? ""
+            )
+        )
+    }
+
     /// `AccountDeletionEligibility`: what deleting the account would do, for the delete
     /// account page.
     struct DeletionEligibility: Codable, Equatable {

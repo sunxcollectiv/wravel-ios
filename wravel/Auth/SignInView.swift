@@ -11,7 +11,7 @@ struct SignInView: View {
     }
 
     /// The fields Return steps through; the password is a different field revealed.
-    enum Field { case name, firstName, middleName, lastName, email, hiddenPassword, revealedPassword, code }
+    enum Field { case email, hiddenPassword, revealedPassword, code }
 
     /// How long the server waits before it will send another code.
     private static let resendInterval: TimeInterval = 60
@@ -19,14 +19,12 @@ struct SignInView: View {
     @Environment(AuthStore.self) private var auth
 
     @State private var mode: Mode = .signIn
-    @State private var name = ""
-    @State private var firstName = ""
-    @State private var middleName = ""
-    @State private var lastName = ""
+    @State private var names = NameDraft()
     @State private var email = ""
     @State private var password = ""
     @State private var isPasswordRevealed = false
     @FocusState private var focus: Field?
+    @FocusState private var nameFocus: NameFields.Field?
     @State private var isWorking = false
     @State private var errorMessage: String?
     /// Set once a code has been emailed: the screen asks for it instead of the form.
@@ -63,16 +61,7 @@ struct SignInView: View {
     private var form: some View {
         VStack(spacing: 12) {
             if mode == .signUp {
-                TextField("Display name", text: $name, prompt: appFieldPrompt("Display name"))
-                    .textContentType(.name)
-                    .textInputAutocapitalization(.words)
-                    .focused($focus, equals: .name)
-                    .submitLabel(.next)
-                    .onSubmit { focus = .firstName }
-                    .fieldStyle()
-                    .edgesStartTyping { focus = .name }
-
-                legalNameFields
+                NameFields(names: $names, focus: $nameFocus) { focus = .email }
             }
             TextField("Email", text: $email, prompt: appFieldPrompt("Email"))
                 .textContentType(.emailAddress)
@@ -134,60 +123,6 @@ struct SignInView: View {
         .font(.footnote)
     }
 
-    /// First, middle and last name as on a passport, which is how bookings print them.
-    /// Kept apart from the display name above, in a box of their own: they're only for
-    /// matching forwarded bookings to this account.
-    private var legalNameFields: some View {
-        SplitColumns(leadingFraction: 0.4, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Legal name (recommended)")
-                    .font(.footnote.weight(.semibold))
-                Text("We use this to match forwarded bookings correctly to the right user.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, 2)
-
-            VStack(spacing: 12) {
-                TextField("First name", text: $firstName, prompt: appFieldPrompt("First"))
-                    .textContentType(.givenName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($focus, equals: .firstName)
-                    .submitLabel(.next)
-                    .onSubmit { focus = .middleName }
-                    .appField()
-                    .edgesStartTyping { focus = .firstName }
-                TextField("Middle name", text: $middleName, prompt: appFieldPrompt("Middle"))
-                    .textContentType(.middleName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($focus, equals: .middleName)
-                    .submitLabel(.next)
-                    .onSubmit { focus = .lastName }
-                    .appField()
-                    .edgesStartTyping { focus = .middleName }
-                TextField("Last name", text: $lastName, prompt: appFieldPrompt("Last"))
-                    .textContentType(.familyName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .focused($focus, equals: .lastName)
-                    .submitLabel(.next)
-                    .onSubmit { focus = .email }
-                    .appField()
-                    .edgesStartTyping { focus = .lastName }
-            }
-        }
-        .padding(12)
-        .background(Color(white: 0.1), in: .rect(cornerRadius: appFieldCornerRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: appFieldCornerRadius)
-                .strokeBorder(Color(white: 0.17), lineWidth: 1)
-        }
-        .padding(.vertical, 4)
-    }
-
     /// Asking for a password reset link by email.
     @ViewBuilder
     private var forgotPassword: some View {
@@ -237,7 +172,10 @@ struct SignInView: View {
 
     private func switchMode(to newMode: Mode) {
         // Sign-up opens with the keyboard down, so the whole (short) form is in view.
-        if newMode == .signUp { focus = nil }
+        if newMode == .signUp {
+            focus = nil
+            nameFocus = nil
+        }
         withAnimation {
             mode = newMode
             errorMessage = nil
@@ -349,6 +287,7 @@ struct SignInView: View {
         // Return can submit again while the first try is still going.
         guard !isWorking else { return }
         focus = nil
+        nameFocus = nil
         errorMessage = nil
         notice = nil
         isWorking = true
@@ -362,8 +301,8 @@ struct SignInView: View {
                         + "we've emailed it a link. It works for 30 minutes; open it on this phone."
                 case .signIn: try await auth.signIn(email: email, password: password)
                 case .signUp: startVerifying(try await auth.signUp(
-                    name: name,
-                    legalName: LegalName(first: firstName, middle: middleName, last: lastName),
+                    name: names.displayName,
+                    legalName: names.legalName,
                     email: email,
                     password: password
                 ))
@@ -510,37 +449,6 @@ private struct CrossfadeText: View {
                     .opacity(index == showing ? 1 : 0)
                     .accessibilityHidden(index != showing)
             }
-        }
-    }
-}
-
-/// Two columns side by side: the first gets `leadingFraction` of the width (less the
-/// spacing), the second the rest. Both are top-aligned; the row is as tall as the
-/// taller one.
-private struct SplitColumns: Layout {
-    var leadingFraction: CGFloat
-    var spacing: CGFloat
-
-    private func widths(for total: CGFloat) -> (CGFloat, CGFloat) {
-        let available = max(total - spacing, 0)
-        let leading = (available * leadingFraction).rounded()
-        return (leading, available - leading)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 320
-        let (leading, trailing) = widths(for: width)
-        let columns = zip(subviews, [leading, trailing])
-        let height = columns.map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (leading, trailing) = widths(for: bounds.width)
-        var x = bounds.minX
-        for (subview, width) in zip(subviews, [leading, trailing]) {
-            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: width, height: nil))
-            x += width + spacing
         }
     }
 }

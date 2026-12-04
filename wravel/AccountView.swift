@@ -5,29 +5,134 @@
 
 import SwiftUI
 
-/// The account page, pushed from the drawer. For now it only leads to deleting the
-/// account.
+/// The account page, pushed from the drawer: leads to the profile (display name and
+/// legal name) and to deleting the account.
 struct AccountView: View {
     var body: some View {
         List {
             Section {
                 NavigationLink {
+                    ProfileView()
+                } label: {
+                    row("Profile", systemImage: "person.crop.circle", tint: .appForeground)
+                }
+                .listRowBackground(Color.white.opacity(0.06))
+            }
+
+            Section {
+                NavigationLink {
                     DeleteAccountView()
                 } label: {
-                    HStack {
-                        Label("Delete Account", systemImage: "trash")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.appError)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Color.appForeground.opacity(0.5))
-                    }
+                    row("Delete Account", systemImage: "trash", tint: .appError)
                 }
                 .listRowBackground(Color.white.opacity(0.06))
             }
         }
         .drawerPageStyle(title: "Account")
+    }
+
+    private func row(_ title: String, systemImage: String, tint: Color) -> some View {
+        HStack {
+            Label(title, systemImage: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(tint)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.appForeground.opacity(0.5))
+        }
+    }
+}
+
+/// The profile page, pushed from Account: the display name and legal name, the same
+/// fields as sign-up, with a button that saves them. It starts from the signed-in user
+/// and follows it while nothing has been edited, so a refresh from the server shows up.
+struct ProfileView: View {
+    @Environment(AuthStore.self) private var auth
+
+    /// What's in the fields.
+    @State private var names = NameDraft()
+    /// What the account has, as last loaded or saved: the fields differ from it once edited.
+    @State private var saved = NameDraft()
+    @FocusState private var focus: NameFields.Field?
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @State private var justSaved = false
+
+    private var isEdited: Bool { names != saved }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                NameFields(names: $names, focus: $focus, lastSubmitLabel: .done) { focus = nil }
+
+                if let errorMessage {
+                    AuthErrorBanner(message: errorMessage)
+                }
+
+                saveButton
+                    .padding(.top, 8)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .tapOutsideDismissesKeyboard()
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .drawerPageStyle(title: "Profile")
+        .onAppear { load(auth.currentUser) }
+        .onChange(of: auth.currentUser) { _, user in
+            if !isEdited { load(user) }
+        }
+        .onChange(of: names) {
+            // Typing, not the reload after a save, clears the last result.
+            guard isEdited else { return }
+            justSaved = false
+            errorMessage = nil
+        }
+        .animation(.snappy(duration: 0.2), value: errorMessage)
+    }
+
+    private var saveButton: some View {
+        Button(action: save) {
+            Group {
+                if isSaving {
+                    ProgressView()
+                } else if justSaved && !isEdited {
+                    Label("Saved", systemImage: "checkmark")
+                        .bold()
+                } else {
+                    Text("Save").bold()
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: appFieldCornerRadius))
+        .disabled(!isEdited || isSaving)
+    }
+
+    private func load(_ user: User?) {
+        guard let user else { return }
+        names = NameDraft(user)
+        saved = names
+    }
+
+    private func save() {
+        guard isEdited, !isSaving else { return }
+        focus = nil
+        errorMessage = nil
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                try await auth.updateProfile(names)
+                // Show it as the server has it now (trimmed, blanks cleared).
+                if let user = auth.currentUser { load(user) }
+                justSaved = true
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 }
 

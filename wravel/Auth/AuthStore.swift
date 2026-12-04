@@ -45,6 +45,7 @@ enum AuthError: LocalizedError {
     case invalidEmail
     case passwordTooShort
     case missingCode
+    case missingDisplayName
     /// The password was right but the email isn't confirmed yet. The server has
     /// emailed a new code to `email`, so the next step is entering it.
     case emailUnverified(email: String)
@@ -55,6 +56,7 @@ enum AuthError: LocalizedError {
         case .invalidEmail: "Please enter a valid email address."
         case .passwordTooShort: "Password must be at least 8 characters."
         case .missingCode: "Enter the 6-digit code from the email."
+        case .missingDisplayName: "Enter a display name."
         case .emailUnverified: "Confirm your email to sign in."
         }
     }
@@ -175,6 +177,16 @@ final class AuthStore {
     func deleteAccount(password: String) async throws {
         try await api.send(AccountAPI.delete(password: password))
         clear()
+    }
+
+    /// Saves the display name and legal name from the Account page. The display name
+    /// can't be blank; blank parts of the legal name are cleared.
+    func updateProfile(_ names: NameDraft) async throws {
+        let displayName = names.displayName.trimmingCharacters(in: .whitespaces)
+        guard !displayName.isEmpty else { throw AuthError.missingDisplayName }
+        setUser(try await api.send(
+            AccountAPI.updateProfile(displayName: displayName, legalName: names.legalName), as: User.self
+        ))
     }
 
     /// Re-fetches the user so profile changes show up, and signs out if the token is no longer valid.
