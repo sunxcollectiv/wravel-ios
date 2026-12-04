@@ -127,7 +127,7 @@ struct SignInView: View {
     /// Kept apart from the display name above, in a box of their own: they're only for
     /// matching forwarded bookings to this account.
     private var legalNameFields: some View {
-        VStack(spacing: 12) {
+        SplitColumns(leadingFraction: 0.4, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Legal name (recommended)")
                     .font(.footnote.weight(.semibold))
@@ -136,36 +136,37 @@ struct SignInView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
+            .padding(.leading, 2)
 
-            TextField("First name", text: $firstName, prompt: appFieldPrompt("First"))
-                .textContentType(.givenName)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .focused($focus, equals: .firstName)
-                .submitLabel(.next)
-                .onSubmit { focus = .middleName }
-                .fieldStyle()
-                .edgesStartTyping { focus = .firstName }
-            TextField("Middle name", text: $middleName, prompt: appFieldPrompt("Middle"))
-                .textContentType(.middleName)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .focused($focus, equals: .middleName)
-                .submitLabel(.next)
-                .onSubmit { focus = .lastName }
-                .fieldStyle()
-                .edgesStartTyping { focus = .middleName }
-            TextField("Last name", text: $lastName, prompt: appFieldPrompt("Last"))
-                .textContentType(.familyName)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .focused($focus, equals: .lastName)
-                .submitLabel(.next)
-                .onSubmit { focus = .email }
-                .fieldStyle()
-                .edgesStartTyping { focus = .lastName }
+            VStack(spacing: 12) {
+                TextField("First name", text: $firstName, prompt: appFieldPrompt("First"))
+                    .textContentType(.givenName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .firstName)
+                    .submitLabel(.next)
+                    .onSubmit { focus = .middleName }
+                    .appField()
+                    .edgesStartTyping { focus = .firstName }
+                TextField("Middle name", text: $middleName, prompt: appFieldPrompt("Middle"))
+                    .textContentType(.middleName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .middleName)
+                    .submitLabel(.next)
+                    .onSubmit { focus = .lastName }
+                    .appField()
+                    .edgesStartTyping { focus = .middleName }
+                TextField("Last name", text: $lastName, prompt: appFieldPrompt("Last"))
+                    .textContentType(.familyName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .lastName)
+                    .submitLabel(.next)
+                    .onSubmit { focus = .email }
+                    .appField()
+                    .edgesStartTyping { focus = .lastName }
+            }
         }
         .padding(12)
         .background(Color(white: 0.1), in: .rect(cornerRadius: appFieldCornerRadius))
@@ -472,6 +473,37 @@ struct PasswordField: View {
             .buttonStyle(.plain)
             .padding(.trailing, 2)
             .accessibilityLabel(isRevealed ? "Hide password" : "Show password")
+        }
+    }
+}
+
+/// Two columns side by side: the first gets `leadingFraction` of the width (less the
+/// spacing), the second the rest. Both are top-aligned; the row is as tall as the
+/// taller one.
+private struct SplitColumns: Layout {
+    var leadingFraction: CGFloat
+    var spacing: CGFloat
+
+    private func widths(for total: CGFloat) -> (CGFloat, CGFloat) {
+        let available = max(total - spacing, 0)
+        let leading = (available * leadingFraction).rounded()
+        return (leading, available - leading)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let (leading, trailing) = widths(for: width)
+        let columns = zip(subviews, [leading, trailing])
+        let height = columns.map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (leading, trailing) = widths(for: bounds.width)
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, [leading, trailing]) {
+            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: width, height: nil))
+            x += width + spacing
         }
     }
 }
