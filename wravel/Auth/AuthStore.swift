@@ -14,6 +14,30 @@ struct User: Codable, Equatable {
     var displayName: String
     var avatarUrl: String?
     var createdAt: Date
+    /// The legal name, which only the account itself sees. Used to match imported
+    /// bookings to this person; empty parts are nil.
+    var firstName: String? = nil
+    var middleName: String? = nil
+    var lastName: String? = nil
+}
+
+/// A legal name as on a passport, split the way bookings print it. Every part is
+/// optional (some passports have no surname); blank parts become nil.
+struct LegalName: Equatable {
+    var first: String?
+    var middle: String?
+    var last: String?
+
+    init(first: String? = nil, middle: String? = nil, last: String? = nil) {
+        self.first = Self.clean(first)
+        self.middle = Self.clean(middle)
+        self.last = Self.clean(last)
+    }
+
+    private static func clean(_ part: String?) -> String? {
+        guard let trimmed = part?.trimmingCharacters(in: .whitespaces), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
 }
 
 enum AuthError: LocalizedError {
@@ -21,6 +45,7 @@ enum AuthError: LocalizedError {
     case invalidEmail
     case passwordTooShort
     case missingCode
+    case missingDisplayName
     /// The password was right but the email isn't confirmed yet. The server has
     /// emailed a new code to `email`, so the next step is entering it.
     case emailUnverified(email: String)
@@ -31,6 +56,7 @@ enum AuthError: LocalizedError {
         case .invalidEmail: "Please enter a valid email address."
         case .passwordTooShort: "Password must be at least 8 characters."
         case .missingCode: "Enter the 6-digit code from the email."
+        case .missingDisplayName: "Enter a display name."
         case .emailUnverified: "Confirm your email to sign in."
         }
     }
@@ -78,12 +104,12 @@ final class AuthStore {
     /// Creates the account and has the server email a code to confirm the address.
     /// Doesn't sign in: that's `verifyEmail` with the code. Returns the email the
     /// code went to.
-    func signUp(name: String, email: String, password: String) async throws -> String {
+    func signUp(name: String, legalName: LegalName, email: String, password: String) async throws -> String {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { throw AuthError.missingFields }
         let email = try validate(email: email, password: password)
         let sent = try await api.send(
-            AuthAPI.register(email: email, password: password, displayName: name), as: AuthAPI.VerificationSent.self
+            AuthAPI.register(email: email, password: password, displayName: name, legalName: legalName), as: AuthAPI.VerificationSent.self
         )
         return sent.email
     }
@@ -151,6 +177,16 @@ final class AuthStore {
     func deleteAccount(password: String) async throws {
         try await api.send(AccountAPI.delete(password: password))
         clear()
+    }
+
+    /// Saves the display name and legal name from the Account page. The display name
+    /// can't be blank; blank parts of the legal name are cleared.
+    func updateProfile(_ names: NameDraft) async throws {
+        let displayName = names.displayName.trimmingCharacters(in: .whitespaces)
+        guard !displayName.isEmpty else { throw AuthError.missingDisplayName }
+        setUser(try await api.send(
+            AccountAPI.updateProfile(displayName: displayName, legalName: names.legalName), as: User.self
+        ))
     }
 
     /// Re-fetches the user so profile changes show up, and signs out if the token is no longer valid.

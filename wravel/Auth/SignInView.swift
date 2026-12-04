@@ -11,7 +11,7 @@ struct SignInView: View {
     }
 
     /// The fields Return steps through; the password is a different field revealed.
-    enum Field { case name, email, hiddenPassword, revealedPassword, code }
+    enum Field { case email, hiddenPassword, revealedPassword, code }
 
     /// How long the server waits before it will send another code.
     private static let resendInterval: TimeInterval = 60
@@ -19,11 +19,12 @@ struct SignInView: View {
     @Environment(AuthStore.self) private var auth
 
     @State private var mode: Mode = .signIn
-    @State private var name = ""
+    @State private var names = NameDraft()
     @State private var email = ""
     @State private var password = ""
     @State private var isPasswordRevealed = false
     @FocusState private var focus: Field?
+    @FocusState private var nameFocus: NameFields.Field?
     @State private var isWorking = false
     @State private var errorMessage: String?
     /// Set once a code has been emailed: the screen asks for it instead of the form.
@@ -60,14 +61,7 @@ struct SignInView: View {
     private var form: some View {
         VStack(spacing: 12) {
             if mode == .signUp {
-                TextField("Name", text: $name, prompt: appFieldPrompt("Name"))
-                    .textContentType(.name)
-                    .textInputAutocapitalization(.words)
-                    .focused($focus, equals: .name)
-                    .submitLabel(.next)
-                    .onSubmit { focus = .email }
-                    .fieldStyle()
-                    .edgesStartTyping { focus = .name }
+                NameFields(names: $names, focus: $nameFocus) { focus = .email }
             }
             TextField("Email", text: $email, prompt: appFieldPrompt("Email"))
                 .textContentType(.emailAddress)
@@ -92,6 +86,12 @@ struct SignInView: View {
                 Button("Forgot password?") { switchMode(to: .forgotPassword) }
                     .font(.footnote)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    // Leave at once and come back only once the fields have settled,
+                    // so it never sits still while they slide past it.
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeIn(duration: 0.2).delay(0.25)),
+                        removal: .opacity.animation(.easeOut(duration: 0.1))
+                    ))
             }
         }
 
@@ -102,7 +102,7 @@ struct SignInView: View {
                 if isWorking {
                     ProgressView()
                 } else {
-                    Text(mode == .signIn ? "Sign In" : "Create Account")
+                    CrossfadeText(["Sign In", "Create Account"], showing: mode == .signIn ? 0 : 1)
                         .bold()
                 }
             }
@@ -112,8 +112,13 @@ struct SignInView: View {
         .buttonBorderShape(.roundedRectangle(radius: appFieldCornerRadius))
         .disabled(isWorking)
 
-        Button(mode == .signIn ? "Don't have an account? Sign up" : "Already have an account? Sign in") {
+        Button {
             switchMode(to: mode == .signIn ? .signUp : .signIn)
+        } label: {
+            CrossfadeText(
+                ["Don't have an account? Sign up", "Already have an account? Sign in"],
+                showing: mode == .signIn ? 0 : 1
+            )
         }
         .font(.footnote)
     }
@@ -166,6 +171,11 @@ struct SignInView: View {
     }
 
     private func switchMode(to newMode: Mode) {
+        // Sign-up opens with the keyboard down, so the whole (short) form is in view.
+        if newMode == .signUp {
+            focus = nil
+            nameFocus = nil
+        }
         withAnimation {
             mode = newMode
             errorMessage = nil
@@ -277,6 +287,7 @@ struct SignInView: View {
         // Return can submit again while the first try is still going.
         guard !isWorking else { return }
         focus = nil
+        nameFocus = nil
         errorMessage = nil
         notice = nil
         isWorking = true
@@ -289,7 +300,12 @@ struct SignInView: View {
                     notice = "If there's a Wravel account for \(email.trimmingCharacters(in: .whitespaces)), "
                         + "we've emailed it a link. It works for 30 minutes; open it on this phone."
                 case .signIn: try await auth.signIn(email: email, password: password)
-                case .signUp: startVerifying(try await auth.signUp(name: name, email: email, password: password))
+                case .signUp: startVerifying(try await auth.signUp(
+                    name: names.displayName,
+                    legalName: names.legalName,
+                    email: email,
+                    password: password
+                ))
                 }
             } catch AuthError.emailUnverified(let email) {
                 // Signed up earlier but never confirmed: the server just sent a new code.
@@ -409,6 +425,30 @@ struct PasswordField: View {
             .buttonStyle(.plain)
             .padding(.trailing, 2)
             .accessibilityLabel(isRevealed ? "Hide password" : "Show password")
+        }
+    }
+}
+
+/// Text that switches between a fixed set of strings by fading, with every string
+/// laid out in the same place. Changing the string of a single `Text` makes SwiftUI
+/// draw the new one at its final position straight away, apart from a container
+/// that is still animating there; these stay put inside it.
+private struct CrossfadeText: View {
+    let strings: [String]
+    let showing: Int
+
+    init(_ strings: [String], showing: Int) {
+        self.strings = strings
+        self.showing = showing
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(strings.indices, id: \.self) { index in
+                Text(strings[index])
+                    .opacity(index == showing ? 1 : 0)
+                    .accessibilityHidden(index != showing)
+            }
         }
     }
 }

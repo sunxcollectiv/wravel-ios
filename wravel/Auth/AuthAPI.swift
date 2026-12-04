@@ -9,7 +9,8 @@ import Foundation
 ///
 ///     POST /auth/login         { email, password }                    -> TokenRead
 ///                                                                       (403 if the email isn't verified yet; a new code is sent)
-///     POST /auth/register      { email, password, display_name, ... } -> VerificationSent (202, a code is emailed)
+///     POST /auth/register      { email, password, display_name,       -> VerificationSent (202, a code is emailed)
+///                                first_name?, middle_name?, last_name?, ... }
 ///     POST /auth/verify-email  { email, code, password }              -> TokenRead
 ///     POST /auth/resend-code   { email }                              -> 204 (no body)
 ///     POST /auth/forgot-password  { email }                           -> 204 (emails a reset link if there's an account)
@@ -28,6 +29,10 @@ enum AuthAPI {
         let email: String
         let password: String
         let displayName: String
+        /// The legal name, as on a passport; each part optional and left out when blank.
+        let firstName: String?
+        let middleName: String?
+        let lastName: String?
         let avatarUrl: String?
     }
 
@@ -74,11 +79,21 @@ enum AuthAPI {
         Endpoint(path: "/auth/login", method: .post, body: LoginRequest(email: email, password: password), requiresAuth: false)
     }
 
-    static func register(email: String, password: String, displayName: String, avatarUrl: String? = nil) -> Endpoint {
+    static func register(
+        email: String, password: String, displayName: String, legalName: LegalName = LegalName(), avatarUrl: String? = nil
+    ) -> Endpoint {
         Endpoint(
             path: "/auth/register",
             method: .post,
-            body: RegisterRequest(email: email, password: password, displayName: displayName, avatarUrl: avatarUrl),
+            body: RegisterRequest(
+                email: email,
+                password: password,
+                displayName: displayName,
+                firstName: legalName.first,
+                middleName: legalName.middle,
+                lastName: legalName.last,
+                avatarUrl: avatarUrl
+            ),
             requiresAuth: false
         )
     }
