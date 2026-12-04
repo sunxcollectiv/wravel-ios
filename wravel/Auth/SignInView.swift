@@ -97,6 +97,12 @@ struct SignInView: View {
                 Button("Forgot password?") { switchMode(to: .forgotPassword) }
                     .font(.footnote)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    // Leave at once and come back only once the fields have settled,
+                    // so it never sits still while they slide past it.
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeIn(duration: 0.2).delay(0.25)),
+                        removal: .opacity.animation(.easeOut(duration: 0.1))
+                    ))
             }
         }
 
@@ -107,7 +113,7 @@ struct SignInView: View {
                 if isWorking {
                     ProgressView()
                 } else {
-                    Text(mode == .signIn ? "Sign In" : "Create Account")
+                    CrossfadeText(["Sign In", "Create Account"], showing: mode == .signIn ? 0 : 1)
                         .bold()
                 }
             }
@@ -117,8 +123,13 @@ struct SignInView: View {
         .buttonBorderShape(.roundedRectangle(radius: appFieldCornerRadius))
         .disabled(isWorking)
 
-        Button(mode == .signIn ? "Don't have an account? Sign up" : "Already have an account? Sign in") {
+        Button {
             switchMode(to: mode == .signIn ? .signUp : .signIn)
+        } label: {
+            CrossfadeText(
+                ["Don't have an account? Sign up", "Already have an account? Sign in"],
+                showing: mode == .signIn ? 0 : 1
+            )
         }
         .font(.footnote)
     }
@@ -475,6 +486,30 @@ struct PasswordField: View {
             .buttonStyle(.plain)
             .padding(.trailing, 2)
             .accessibilityLabel(isRevealed ? "Hide password" : "Show password")
+        }
+    }
+}
+
+/// Text that switches between a fixed set of strings by fading, with every string
+/// laid out in the same place. Changing the string of a single `Text` makes SwiftUI
+/// draw the new one at its final position straight away, apart from a container
+/// that is still animating there; these stay put inside it.
+private struct CrossfadeText: View {
+    let strings: [String]
+    let showing: Int
+
+    init(_ strings: [String], showing: Int) {
+        self.strings = strings
+        self.showing = showing
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(strings.indices, id: \.self) { index in
+                Text(strings[index])
+                    .opacity(index == showing ? 1 : 0)
+                    .accessibilityHidden(index != showing)
+            }
         }
     }
 }
