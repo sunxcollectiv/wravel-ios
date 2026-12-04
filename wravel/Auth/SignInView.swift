@@ -230,24 +230,6 @@ struct SignInView: View {
             errorMessage = nil
             notice = nil
         }
-        if newMode == .signUp {
-            // The sign-up fields exist only after this update, so focus next pass.
-            Task { @MainActor in focus = firstEmptySignUpField }
-        }
-    }
-
-    /// The first sign-up field, top to bottom, that has nothing in it yet; nil when all
-    /// are filled.
-    private var firstEmptySignUpField: Field? {
-        let fields: [(Field, String)] = [
-            (.name, name),
-            (.firstName, firstName),
-            (.middleName, middleName),
-            (.lastName, lastName),
-            (.email, email),
-            (isPasswordRevealed ? .revealedPassword : .hiddenPassword, password),
-        ]
-        return fields.first { $0.1.trimmingCharacters(in: .whitespaces).isEmpty }?.0
     }
 
     /// Entering the code that was emailed to `email`, which finishes signing up (or in).
