@@ -11,7 +11,7 @@ struct SignInView: View {
     }
 
     /// The fields Return steps through; the password is a different field revealed.
-    enum Field { case name, email, hiddenPassword, revealedPassword, code }
+    enum Field { case name, firstName, middleName, lastName, email, hiddenPassword, revealedPassword, code }
 
     /// How long the server waits before it will send another code.
     private static let resendInterval: TimeInterval = 60
@@ -20,6 +20,9 @@ struct SignInView: View {
 
     @State private var mode: Mode = .signIn
     @State private var name = ""
+    @State private var firstName = ""
+    @State private var middleName = ""
+    @State private var lastName = ""
     @State private var email = ""
     @State private var password = ""
     @State private var isPasswordRevealed = false
@@ -60,14 +63,16 @@ struct SignInView: View {
     private var form: some View {
         VStack(spacing: 12) {
             if mode == .signUp {
-                TextField("Name", text: $name, prompt: appFieldPrompt("Name"))
+                TextField("Display name", text: $name, prompt: appFieldPrompt("Display name"))
                     .textContentType(.name)
                     .textInputAutocapitalization(.words)
                     .focused($focus, equals: .name)
                     .submitLabel(.next)
-                    .onSubmit { focus = .email }
+                    .onSubmit { focus = .firstName }
                     .fieldStyle()
                     .edgesStartTyping { focus = .name }
+
+                legalNameFields
             }
             TextField("Email", text: $email, prompt: appFieldPrompt("Email"))
                 .textContentType(.emailAddress)
@@ -116,6 +121,59 @@ struct SignInView: View {
             switchMode(to: mode == .signIn ? .signUp : .signIn)
         }
         .font(.footnote)
+    }
+
+    /// First, middle and last name as on a passport, which is how bookings print them.
+    /// Kept apart from the display name above, in a box of their own: they're only for
+    /// matching forwarded bookings to this account.
+    private var legalNameFields: some View {
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Legal name (recommended)")
+                    .font(.footnote.weight(.semibold))
+                Text("We use this to match forwarded bookings correctly to the right user.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+
+            TextField("First name", text: $firstName, prompt: appFieldPrompt("First"))
+                .textContentType(.givenName)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .firstName)
+                .submitLabel(.next)
+                .onSubmit { focus = .middleName }
+                .fieldStyle()
+                .edgesStartTyping { focus = .firstName }
+            TextField("Middle name", text: $middleName, prompt: appFieldPrompt("Middle"))
+                .textContentType(.middleName)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .middleName)
+                .submitLabel(.next)
+                .onSubmit { focus = .lastName }
+                .fieldStyle()
+                .edgesStartTyping { focus = .middleName }
+            TextField("Last name", text: $lastName, prompt: appFieldPrompt("Last"))
+                .textContentType(.familyName)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .lastName)
+                .submitLabel(.next)
+                .onSubmit { focus = .email }
+                .fieldStyle()
+                .edgesStartTyping { focus = .lastName }
+        }
+        .padding(12)
+        .background(Color(white: 0.1), in: .rect(cornerRadius: appFieldCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: appFieldCornerRadius)
+                .strokeBorder(Color(white: 0.17), lineWidth: 1)
+        }
+        .padding(.vertical, 4)
     }
 
     /// Asking for a password reset link by email.
@@ -289,7 +347,12 @@ struct SignInView: View {
                     notice = "If there's a Wravel account for \(email.trimmingCharacters(in: .whitespaces)), "
                         + "we've emailed it a link. It works for 30 minutes; open it on this phone."
                 case .signIn: try await auth.signIn(email: email, password: password)
-                case .signUp: startVerifying(try await auth.signUp(name: name, email: email, password: password))
+                case .signUp: startVerifying(try await auth.signUp(
+                    name: name,
+                    legalName: LegalName(first: firstName, middle: middleName, last: lastName),
+                    email: email,
+                    password: password
+                ))
                 }
             } catch AuthError.emailUnverified(let email) {
                 // Signed up earlier but never confirmed: the server just sent a new code.
