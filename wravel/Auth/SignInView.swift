@@ -225,6 +225,8 @@ struct SignInView: View {
     }
 
     private func switchMode(to newMode: Mode) {
+        // Sign-up opens with the keyboard down, so the whole (short) form is in view.
+        if newMode == .signUp { focus = nil }
         withAnimation {
             mode = newMode
             errorMessage = nil
